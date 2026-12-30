@@ -5,17 +5,15 @@
 
 use std::time::Instant;
 
-use iced::advanced::widget::{Id, Operation, Tree, operation, tree};
+use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
-use iced::{
-    Border, Color, Element, Event, Length, Point, Rectangle, Size, Theme, keyboard, touch, window,
-};
+use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Theme, window};
 
 use crate::mix;
 use crate::motion::{Pace, Spring};
+use crate::press::Press;
 
 const SLIDE: Pace = Pace::new(220, 0.22);
-const PRESS: Pace = Pace::new(120, 0.0);
 /// Gap between the knob and the edge of the track.
 const PAD: f32 = 2.0;
 /// Share of its diameter by which the knob stretches while pressed.
@@ -106,29 +104,7 @@ impl<'a, Message> Switch<'a, Message> {
 
 struct State {
     slide: Spring,
-    press: Spring,
-    pressed: bool,
-    focused: bool,
-}
-
-impl State {
-    fn press(&mut self, pressed: bool, now: Instant) {
-        self.pressed = pressed;
-        self.press
-            .retarget(if pressed { 1.0 } else { 0.0 }, PRESS.effective(), now);
-    }
-}
-
-impl operation::Focusable for State {
-    fn is_focused(&self) -> bool {
-        self.focused
-    }
-    fn focus(&mut self) {
-        self.focused = true;
-    }
-    fn unfocus(&mut self) {
-        self.focused = false;
-    }
+    press: Press,
 }
 
 fn place(on: bool) -> f32 {
@@ -146,9 +122,7 @@ where
     fn state(&self) -> tree::State {
         tree::State::new(State {
             slide: Spring::rest(place(self.on)),
-            press: Spring::rest(0.0),
-            pressed: false,
-            focused: false,
+            press: Press::new(),
         })
     }
 
@@ -158,12 +132,8 @@ where
         if state.slide.target() != to {
             state.slide.retarget(to, SLIDE.effective(), Instant::now());
         }
-        // Disabled on the way, it is no longer held.
         if self.on_toggle.is_none() {
-            state.focused = false;
-            if state.pressed {
-                state.press(false, Instant::now());
-            }
+            state.press.disable();
         }
     }
 
@@ -191,7 +161,7 @@ where
             operation.focusable(
                 self.id.as_ref(),
                 layout.bounds(),
-                tree.state.downcast_mut::<State>(),
+                &mut tree.state.downcast_mut::<State>().press,
             );
         }
     }
@@ -208,50 +178,21 @@ where
         _viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
+        let now = match event {
+            Event::Window(window::Event::RedrawRequested(now)) => *now,
+            _ => Instant::now(),
+        };
         let over = cursor.is_over(layout.bounds());
-        let mut now = Instant::now();
-
-        match event {
-            Event::Window(window::Event::RedrawRequested(at)) => now = *at,
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-            | Event::Touch(touch::Event::FingerPressed { .. }) => {
-                // The ring is for the keyboard only.
-                if state.focused {
-                    state.focused = false;
-                    shell.request_redraw();
-                }
-                if over && self.on_toggle.is_some() {
-                    state.press(true, now);
-                    shell.capture_event();
-                }
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-            | Event::Touch(touch::Event::FingerLifted { .. })
-                if state.pressed =>
-            {
-                state.press(false, now);
-                if over && let Some(f) = &self.on_toggle {
-                    shell.publish(f(!self.on));
-                }
-                shell.capture_event();
-            }
-            Event::Touch(touch::Event::FingerLost { .. }) if state.pressed => {
-                state.press(false, now);
-            }
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(keyboard::key::Named::Space | keyboard::key::Named::Enter),
-                repeat: false,
-                ..
-            }) if state.focused => {
-                if let Some(f) = &self.on_toggle {
-                    shell.publish(f(!self.on));
-                    shell.capture_event();
-                }
-            }
-            _ => {}
+        let enabled = self.on_toggle.is_some();
+        if state
+            .press
+            .update(event, over, enabled, now, shell)
+            .is_some()
+            && let Some(f) = &self.on_toggle
+        {
+            shell.publish(f(!self.on));
         }
-
-        if !state.slide.done(now) || !state.press.done(now) {
+        if !state.slide.done(now) || state.press.moving(now) {
             shell.request_redraw();
         }
     }
@@ -298,7 +239,7 @@ where
             );
         };
 
-        if state.focused {
+        if state.press.focused() {
             pill(
                 track.expand(3.0),
                 Border::default().width(2.0).color(style.focus),
@@ -331,88 +272,45 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced::advanced::clipboard;
+    use crate::press::tests::{Dyn, down, key, play, tree, up};
+    use iced::advanced::widget::operation::Focusable;
+    use iced::keyboard::key::Named;
 
-    type Dyn<'a> = dyn Widget<bool, Theme, ()> + 'a;
-
+    const SIZE: Size = Size::new(38.5, 22.0);
     const IN: Point = Point::new(10.0, 10.0);
     const OUT: Point = Point::new(300.0, 300.0);
-
-    /// Sends events to the switch, returns the published messages.
-    fn play(widget: &mut Dyn<'_>, tree: &mut Tree, events: &[(Event, Point)]) -> Vec<bool> {
-        let node = layout::Node::new(Size::new(38.5, 22.0));
-        let mut messages = Vec::new();
-        for (event, at) in events {
-            widget.update(
-                tree,
-                event,
-                Layout::new(&node),
-                mouse::Cursor::Available(*at),
-                &(),
-                &mut clipboard::Null,
-                &mut Shell::new(&mut messages),
-                &Rectangle::with_size(Size::INFINITE),
-            );
-        }
-        messages
-    }
-
-    fn tree(widget: &Dyn<'_>) -> Tree {
-        Tree {
-            tag: widget.tag(),
-            state: widget.state(),
-            children: Vec::new(),
-        }
-    }
-
-    fn down() -> Event {
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-    }
-
-    fn up() -> Event {
-        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-    }
 
     #[test]
     fn toggles_on_release_and_cancels_outside() {
         let mut s = switch(false).on_toggle(|on| on);
-        let w: &mut Dyn<'_> = &mut s;
+        let w: &mut Dyn<'_, bool, ()> = &mut s;
         let mut t = tree(w);
-        assert_eq!(play(w, &mut t, &[(down(), IN)]), []);
-        assert_eq!(play(w, &mut t, &[(up(), IN)]), [true]);
-        assert_eq!(play(w, &mut t, &[(down(), IN), (up(), OUT)]), []);
+        assert_eq!(play(w, &mut t, &(), SIZE, &[(down(), IN)]), []);
+        assert_eq!(play(w, &mut t, &(), SIZE, &[(up(), IN)]), [true]);
+        assert_eq!(play(w, &mut t, &(), SIZE, &[(down(), IN), (up(), OUT)]), []);
         // A release without a press here toggles nothing.
-        assert_eq!(play(w, &mut t, &[(down(), OUT), (up(), IN)]), []);
+        assert_eq!(play(w, &mut t, &(), SIZE, &[(down(), OUT), (up(), IN)]), []);
     }
 
     #[test]
     fn disabled_it_does_not_answer() {
         let mut s = switch::<bool>(false);
-        let w: &mut Dyn<'_> = &mut s;
+        let w: &mut Dyn<'_, bool, ()> = &mut s;
         let mut t = tree(w);
-        assert_eq!(play(w, &mut t, &[(down(), IN), (up(), IN)]), []);
+        assert_eq!(play(w, &mut t, &(), SIZE, &[(down(), IN), (up(), IN)]), []);
     }
 
     #[test]
     fn the_keyboard_toggles_it_only_with_focus() {
-        let space = || {
-            let key = keyboard::Key::Named(keyboard::key::Named::Space);
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: key.clone(),
-                modified_key: key,
-                physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Space),
-                location: keyboard::Location::Standard,
-                modifiers: keyboard::Modifiers::empty(),
-                text: None,
-                repeat: false,
-            })
-        };
         let mut s = switch(true).on_toggle(|on| on);
-        let w: &mut Dyn<'_> = &mut s;
+        let w: &mut Dyn<'_, bool, ()> = &mut s;
         let mut t = tree(w);
-        assert_eq!(play(w, &mut t, &[(space(), OUT)]), []);
-        operation::Focusable::focus(t.state.downcast_mut::<State>());
-        assert_eq!(play(w, &mut t, &[(space(), OUT)]), [false]);
+        assert_eq!(play(w, &mut t, &(), SIZE, &[(key(Named::Space), OUT)]), []);
+        t.state.downcast_mut::<State>().press.focus();
+        assert_eq!(
+            play(w, &mut t, &(), SIZE, &[(key(Named::Space), OUT)]),
+            [false]
+        );
     }
 
     #[test]

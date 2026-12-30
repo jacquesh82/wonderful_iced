@@ -4,20 +4,55 @@
 ![iced 0.14](https://img.shields.io/badge/iced-0.14-7b72f5)
 ![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-dea584)
 
-**Animated widgets for [iced](https://iced.rs): a springy switch, numbers
-that roll, and a hover halo that fades.**
+**Animated widgets for [iced](https://iced.rs): liquid glass, blocks that fade
+and blur as one, rolling numbers and springy controls. No shader, no fork of
+iced.**
 
-![The demo page: the temperature rolls from 20.5 to 21.5 °C, a switch stretches and slides, every number rolls when another room is chosen, then the page turns to its light theme and back](assets/demo.gif)
+![A round lens glides over colorful cards and bends their text and edges, while the page scrolls under a glass bar](assets/glass.gif)
 
 They sit next to iced's own widgets and replace none of them, so you can adopt
 them one screen at a time.
 
+## Beyond what iced draws
+
+iced draws straight to the window: a widget can neither make its whole content
+translucent, nor read what is behind it. wonderful_iced has iced's software
+renderer draw the content off screen, works on the pixels, and hands iced an
+ordinary image. It looks the same on the GPU (wgpu) and in software
+(tiny-skia).
+
+![Placeholders give way to rows that come in one after the other out of a blur, amounts are blurred, and a banner fades away as one block](assets/layers.gif)
+
 | Widget | What it does |
 |---|---|
-| `switch` | The knob slides on a spring and stretches while pressed. It toggles on release, so leaving first cancels, and works from the keyboard. |
+| `backdrop` + `glass` | A pane that blurs what is behind it and bends it at the edge, with a shadow and a rim of light. The page may scroll underneath. |
+| `appear` | Content comes in out of a blur. Give each row a longer delay for a cascade. |
+| `layer` | A whole block with an opacity, a blur, a scale and an offset. Change a value and it is animated. |
+
+## Controls
+
+![Ticks draw themselves, a slider swells and stretches past its end, a pill slides between options, a section unfolds, rings and bars fill](assets/controls.gif)
+
+| Widget | What it does |
+|---|---|
+| `switch` | The knob slides on a spring and stretches while pressed. |
+| `check` | The tick draws itself. |
+| `segmented` | The pill slides from one option to the next, stretching like a drop. |
+| `slider` | Swells when held, and gives a little when pulled past its ends. |
+| `progress` | A bar or a ring; `None` when the time left is unknown. |
+
+They act on release, so leaving first cancels, and work from the keyboard.
+
+## Content
+
+![A home panel: the temperature rolls to its new value, and every number rolls when another room is chosen](assets/home.gif)
+
+| Widget | What it does |
+|---|---|
 | `number` | Each digit rolls to its new value: up when the number rises, down when it falls. You keep control of the format. |
-| `halo` | A hover and press veil that fades around any content: quick to come, slower to leave. |
-| `motion` | The spring behind them, and the reduced motion setting. |
+| `collapse` | A section unfolds and pushes what follows. |
+| `skeleton` | A placeholder crossed by a gleam, shared by the whole page. |
+| `halo` | A hover and press veil that fades around any content. |
 
 ## Install
 
@@ -32,24 +67,30 @@ wonderful_iced = { git = "https://github.com/jacquesh82/wonderful_iced", rev = "
 ## Use
 
 ```rust
-use iced::widget::{button, column, text};
-use iced::{Element, Theme};
-use wonderful_iced::{halo, number, switch};
+use std::time::Duration;
+
+use iced::widget::{column, container, stack, text};
+use iced::{Element, Fill};
+use wonderful_iced::{appear, backdrop, glass, layer, number, slider, switch};
 
 fn view(state: &State) -> Element<'_, Message> {
-    column![
-        switch(state.lights).on_toggle(Message::Lights),
+    let page = column![
+        // Rows come in one after the other.
+        appear(text("First")),
+        appear(text("Second")).delay(Duration::from_millis(80)),
         // The value gives the direction, the text is what is shown.
         number(state.price, format!("{:.2} €", state.price)).size(40),
-        // The halo carries the hover: the button keeps no background.
-        halo(
-            button(text("Settings"))
-                .style(|theme: &Theme, _| button::Style {
-                    text_color: theme.palette().text,
-                    ..Default::default()
-                })
-                .on_press(Message::Settings),
-        ),
+        // Blurred when private, sharp again when not.
+        layer(text("IBAN")).blur(if state.private { 8.0 } else { 0.0 }),
+        switch(state.private).on_toggle(Message::Private),
+        slider(0.0..=1.0, state.volume).on_change(Message::Volume),
+    ];
+    // What is behind first, then the glass.
+    stack![
+        backdrop(page),
+        container(glass(container(text("Now playing")).padding(16)).radius(30.0))
+            .center_x(Fill)
+            .align_bottom(Fill),
     ]
     .into()
 }
@@ -57,7 +98,8 @@ fn view(state: &State) -> Element<'_, Message> {
 
 There is no message per frame to handle and no subscription to run. Each widget
 keeps its motion in its own state, asks for frames while it moves, and stops
-asking once at rest.
+asking once at rest. Only `skeleton` and a `progress` of unknown length keep
+moving, at 60 frames per second at most, while they are in sight.
 
 ### Reduced motion
 
@@ -71,33 +113,45 @@ Every widget then changes state at once.
 
 ### Colors
 
-`switch` takes its colors from your iced theme; change them with `.style(…)`.
-`halo` and `number` follow the current text color, unless given a `.color(…)`.
+Widgets take their colors from your iced theme. Controls accept a `.style(…)`,
+the others a `.color(…)`, and glass a `.tint(…)`.
+
+## Limits
+
+- **Cached canvases.** Do not put a `canvas` that draws through a
+  `canvas::Cache` inside `appear`, `layer` or `backdrop` (iced's `qr_code` is
+  one). A cache belongs to one renderer: when the window is drawn by the GPU,
+  iced panics. The same canvas without a cache is fine.
+- **Custom shaders** do not show through glass, nor in a block while it fades.
+- **`tiny-skia`** must stay among iced's features (it is there by default).
+  Without it, blocks appear without a fade and glass is a plain translucent
+  pane.
+- **Cost.** Glass is computed on the processor each time what is behind it
+  changes: about 3 ms for a 350 × 50 bar on a HiDPI screen, 8 ms for a
+  900 × 64 one, on a desktop machine in release mode. Prefer bars and cards to
+  full-window panes, and try it with `--release`: debug builds are much slower.
+- **Glass in a `scrollable`** is not supported; the page behind it may scroll.
+- **Screen readers.** iced 0.14 has no accessibility tree. Texts and focus are
+  exposed to iced operations, nothing more.
 
 ## Demo
 
 ```sh
-cargo run --example demo
+cargo run --release --example demo
 ```
 
-`scripts/demo-gif.sh` records the page above again, on a virtual screen. It
+`scripts/demo-gif.sh` records the pages above again, on virtual screens. It
 needs Xvfb, xdotool and ffmpeg.
-
-## Good to know
-
-- iced draws on the GPU (wgpu) or in software (tiny-skia); the widgets are
-  checked with both.
-- `number` expects digits from 0 to 9. Other numerals are shown without rolling.
-- Screen readers: iced 0.14 has no accessibility tree. The number exposes its
-  text and the switch its focus to iced operations, nothing more.
 
 ## Inspiration
 
 The ideas come from the web: [Animate UI](https://github.com/imskyleen/animate-ui)
-for the switch, [NumberFlow](https://github.com/barvian/number-flow) for the
-rolling digits, [Motion](https://github.com/motiondivision/motion) for springs,
-and LottieFiles' [motion design guide](https://github.com/LottieFiles/motion-design-skill)
-for timings. The code is written from scratch in Rust.
+and [Magic UI](https://magicui.design) for controls and entrances,
+[Liquid Glass React](https://github.com/rdev/liquid-glass-react) for the glass,
+[NumberFlow](https://github.com/barvian/number-flow) for the rolling digits,
+[Motion](https://github.com/motiondivision/motion) for springs, and LottieFiles'
+[motion design guide](https://github.com/LottieFiles/motion-design-skill) for
+timings. The code is written from scratch in Rust.
 
 Made for [hyprdesk](https://github.com/jacquesh82/hyprdesk), a desktop
 environment in native Rust.

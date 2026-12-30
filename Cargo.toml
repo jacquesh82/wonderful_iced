@@ -1,10 +1,10 @@
 [package]
 name = "wonderful_iced"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
-description = "Animated widgets for iced: a springy switch, rolling numbers, a fading hover halo"
+description = "Animated widgets for iced: liquid glass, blocks that fade and blur, rolling numbers, springy controls"
 repository = "https://github.com/jacquesh82/wonderful_iced"
 readme = "README.md"
 keywords = ["iced", "gui", "widget", "animation", "spring"]
@@ -12,7 +12,15 @@ categories = ["gui"]
 exclude = ["assets", "scripts"]
 
 [dependencies]
-iced = { version = "0.14", default-features = false, features = ["advanced"] }
+iced = { version = "0.14", default-features = false, features = ["advanced", "image-without-codecs"] }
+
+[features]
+# Only to build the crate or its documentation on its own: an application
+# already chooses its windowing system in iced's features.
+x11 = ["iced/x11"]
+
+[package.metadata.docs.rs]
+features = ["x11"]
 
 [dev-dependencies]
 # The demo opens a window; Fira Sans makes it look the same everywhere.

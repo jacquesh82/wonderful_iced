@@ -18,6 +18,10 @@ pub fn reduced() -> bool {
     REDUCED.load(Ordering::Relaxed)
 }
 
+/// Time between two frames of a motion that never ends: smooth, without taking
+/// every frame of a fast screen, or of a screen that sets no limit.
+pub(crate) const AMBIENT: Duration = Duration::from_millis(16);
+
 /// Pace of a spring.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pace {

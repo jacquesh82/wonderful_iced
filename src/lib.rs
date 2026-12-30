@@ -5,20 +5,54 @@
 //! per frame, no subscription to run, and nothing is redrawn at rest. Colors
 //! come from the application's iced theme, or from the caller.
 //!
+//! Controls:
 //! - [`switch`]: a switch whose knob stretches while pressed;
-//! - [`number`]: a number whose digits roll to their new value;
-//! - [`halo`]: a hover and press veil that fades around any content;
-//! - [`motion`]: the spring behind them, and reduced motion.
+//! - [`check`]: a checkbox whose tick draws itself;
+//! - [`segmented`]: a choice whose pill slides like a drop;
+//! - [`slider`]: an elastic slider;
+//! - [`progress`]: a bar or a ring, for a known or unknown time.
 //!
-//! See them all: `cargo run --example demo`.
+//! Content:
+//! - [`number`]: a number whose digits roll to their new value;
+//! - [`collapse`]: a section that unfolds;
+//! - [`skeleton`]: a placeholder crossed by a gleam;
+//! - [`halo`]: a hover and press veil that fades around any content.
+//!
+//! What iced alone does not do, with either of its renderers (see
+//! [`capture`]):
+//! - [`appear`] and [`layer`]: a whole block that fades, blurs and grows;
+//! - [`backdrop`] and [`glass`]: a pane that bends what is behind it.
+//!
+//! [`motion`] holds the spring behind them, and reduced motion.
+//!
+//! See them all: `cargo run --release --example demo`.
 
+pub mod capture;
+pub mod check;
+pub mod collapse;
+pub mod glass;
 pub mod halo;
+pub mod layer;
 pub mod motion;
 pub mod number;
+mod pixels;
+mod press;
+pub mod progress;
+pub mod segmented;
+pub mod skeleton;
+pub mod slider;
 pub mod switch;
 
+pub use check::{Check, check};
+pub use collapse::{Collapse, collapse};
+pub use glass::{Backdrop, Glass, backdrop, glass};
 pub use halo::{Halo, halo};
+pub use layer::{Layer, Look, appear, layer};
 pub use number::{Number, number};
+pub use progress::{Progress, progress};
+pub use segmented::{Segmented, segmented};
+pub use skeleton::{Skeleton, skeleton};
+pub use slider::{Slider, slider};
 pub use switch::{Switch, switch};
 
 use iced::Color;

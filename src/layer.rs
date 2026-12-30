@@ -1,0 +1,541 @@
+//! A whole block of content that fades, blurs, grows and moves as one.
+//!
+//! [`appear`] brings it in; [`layer`] gives control of each value. A change of
+//! value is animated: set `opacity(0.0)` and the block fades away.
+
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
+
+use iced::advanced::image::Handle;
+use iced::advanced::widget::{Operation, Tree, tree};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
+use iced::{Element, Event, Length, Rectangle, Size, Vector, window};
+
+use crate::capture::{self, Offscreen, Shot};
+use crate::motion::{Pace, Spring};
+
+const PACE: Pace = Pace::new(320, 0.0);
+
+/// How a block is shown.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    /// 0: invisible, and out of reach of the pointer; 1: opaque.
+    pub opacity: f32,
+    /// Deviation of the blur, in logical pixels.
+    pub blur: f32,
+    /// Size, around the center of the block.
+    pub scale: f32,
+    pub offset: Vector,
+}
+
+impl Look {
+    /// The block as it is.
+    pub const PLAIN: Self = Self {
+        opacity: 1.0,
+        blur: 0.0,
+        scale: 1.0,
+        offset: Vector::ZERO,
+    };
+
+    /// Where [`appear`] starts from.
+    pub const AWAY: Self = Self {
+        opacity: 0.0,
+        blur: 8.0,
+        scale: 0.98,
+        offset: Vector::new(0.0, 14.0),
+    };
+
+    /// Values of the order of one, as springs want them.
+    fn values(self) -> [f32; 5] {
+        [
+            self.opacity,
+            self.blur / 10.0,
+            self.scale,
+            self.offset.x / 10.0,
+            self.offset.y / 10.0,
+        ]
+    }
+
+    fn from_values([opacity, blur, scale, x, y]: [f32; 5]) -> Self {
+        Self {
+            opacity: opacity.clamp(0.0, 1.0),
+            blur: (blur * 10.0).max(0.0),
+            scale: scale.max(0.0),
+            offset: Vector::new(x * 10.0, y * 10.0),
+        }
+    }
+
+    fn hidden(self) -> bool {
+        self.opacity < 0.002
+    }
+
+    /// Only moved: no need for an image.
+    fn whole(self) -> bool {
+        self.opacity > 0.998 && self.blur < 0.05 && (self.scale - 1.0).abs() < 0.0005
+    }
+}
+
+pub struct Layer<'a, Message, Theme, Renderer> {
+    content: Element<'a, Message, Theme, Renderer>,
+    look: Look,
+    from: Option<Look>,
+    pace: Pace,
+    delay: Duration,
+}
+
+/// Content shown as it is, until a value is changed.
+pub fn layer<'a, Message, Theme, Renderer>(
+    content: impl Into<Element<'a, Message, Theme, Renderer>>,
+) -> Layer<'a, Message, Theme, Renderer> {
+    Layer {
+        content: content.into(),
+        look: Look::PLAIN,
+        from: None,
+        pace: PACE,
+        delay: Duration::ZERO,
+    }
+}
+
+/// Content that comes in the first time it is shown: out of a blur, rising.
+///
+/// With a longer [`delay`](Layer::delay) for each row, a list comes in as a
+/// cascade.
+pub fn appear<'a, Message, Theme, Renderer>(
+    content: impl Into<Element<'a, Message, Theme, Renderer>>,
+) -> Layer<'a, Message, Theme, Renderer> {
+    layer(content).from(Look::AWAY).pace(Pace::new(420, 0.0))
+}
+
+impl<Message, Theme, Renderer> Layer<'_, Message, Theme, Renderer> {
+    pub fn opacity(mut self, opacity: f32) -> Self {
+        self.look.opacity = opacity.clamp(0.0, 1.0);
+        self
+    }
+
+    pub fn blur(mut self, blur: f32) -> Self {
+        self.look.blur = blur.clamp(0.0, 64.0);
+        self
+    }
+
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.look.scale = scale.max(0.0);
+        self
+    }
+
+    pub fn offset(mut self, offset: impl Into<Vector>) -> Self {
+        self.look.offset = offset.into();
+        self
+    }
+
+    /// Every value at once.
+    pub fn look(mut self, look: Look) -> Self {
+        self.look = look;
+        self
+    }
+
+    /// Look at the first display, from which the block comes in.
+    pub fn from(mut self, look: Look) -> Self {
+        self.from = Some(look);
+        self
+    }
+
+    pub fn pace(mut self, pace: Pace) -> Self {
+        self.pace = pace;
+        self
+    }
+
+    /// Wait before coming in.
+    pub fn delay(mut self, delay: Duration) -> Self {
+        self.delay = delay;
+        self
+    }
+}
+
+enum Entrance {
+    /// Not displayed yet.
+    Ahead,
+    At(Instant),
+    Done,
+}
+
+struct State {
+    springs: [Spring; 5],
+    entrance: Entrance,
+    shot: RefCell<Option<Shot>>,
+    /// The shot at a given blur, as iced draws it.
+    image: RefCell<Option<(f32, Handle)>>,
+}
+
+impl State {
+    fn look(&self, now: Instant) -> Look {
+        Look::from_values(self.springs.map(|s| s.value(now)))
+    }
+
+    fn target(&self) -> Look {
+        Look::from_values(self.springs.map(|s| s.target()))
+    }
+
+    fn aim(&mut self, look: Look, pace: Pace, now: Instant) {
+        if look.blur > self.target().blur {
+            // The margin of the shot may be too small.
+            self.forget();
+        }
+        for (spring, to) in self.springs.iter_mut().zip(look.values()) {
+            if spring.target() != to {
+                spring.retarget(to, pace, now);
+            }
+        }
+    }
+
+    fn moving(&self, now: Instant) -> bool {
+        self.springs.iter().any(|s| !s.done(now))
+    }
+
+    fn forget(&mut self) {
+        *self.shot.get_mut() = None;
+        *self.image.get_mut() = None;
+    }
+}
+
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer>
+    for Layer<'_, Message, Theme, Renderer>
+where
+    Renderer: Offscreen,
+{
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State {
+            springs: self.from.unwrap_or(self.look).values().map(Spring::rest),
+            entrance: match self.from {
+                Some(_) => Entrance::Ahead,
+                None => Entrance::Done,
+            },
+            shot: RefCell::new(None),
+            image: RefCell::new(None),
+        })
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+        let state = tree.state.downcast_mut::<State>();
+        // The application drew its view again: the content may have changed.
+        state.forget();
+        if matches!(state.entrance, Entrance::Done) {
+            state.aim(self.look, self.pace.effective(), Instant::now());
+        }
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        tree.state.downcast_mut::<State>().forget();
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if !self.look.hidden() {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                operation,
+            );
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<State>();
+
+        // Once hidden, or on its way there, the content no longer answers.
+        if !self.look.hidden() || matches!(event, Event::Window(_)) {
+            let mut messages = Vec::new();
+            let mut inner = Shell::new(&mut messages);
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                &mut inner,
+                viewport,
+            );
+            if inner.redraw_request() != window::RedrawRequest::Wait {
+                state.forget();
+            }
+            shell.merge(inner, |message| message);
+        }
+
+        match event {
+            Event::Window(window::Event::Rescaled(scale)) => {
+                capture::set_scale(*scale);
+                state.forget();
+            }
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                if let Entrance::Ahead = state.entrance {
+                    state.entrance = Entrance::At(*now + self.delay);
+                }
+                if let Entrance::At(start) = state.entrance {
+                    if *now >= start || crate::motion::reduced() {
+                        state.entrance = Entrance::Done;
+                        state.aim(self.look, self.pace.effective(), *now);
+                    } else {
+                        shell.request_redraw_at(start);
+                    }
+                }
+                if state.moving(*now) {
+                    shell.request_redraw();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        if self.look.hidden() {
+            return mouse::Interaction::default();
+        }
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_ref::<State>();
+        let look = state.look(Instant::now());
+        let draw = |renderer: &mut Renderer, viewport: &Rectangle| {
+            self.content.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout,
+                cursor,
+                viewport,
+            );
+        };
+
+        if look.hidden() {
+            return;
+        }
+        if look == Look::PLAIN {
+            return draw(renderer, viewport);
+        }
+        if look.whole() {
+            return renderer.with_translation(look.offset, |renderer| {
+                draw(renderer, &(*viewport - look.offset));
+            });
+        }
+
+        let bounds = layout.bounds();
+        let mut shot = state.shot.borrow_mut();
+        if shot.is_none() {
+            // Room for the shadows of the content, and for the blur.
+            let margin = 24.0 + 2.5 * look.blur.max(state.target().blur);
+            let area = bounds.expand(margin);
+            *shot = capture::capture(renderer, area, |renderer| draw(renderer, &area));
+        }
+        let Some(shot) = &*shot else {
+            return draw(renderer, viewport);
+        };
+        let mut image = state.image.borrow_mut();
+        let handle = match &*image {
+            Some((blur, handle)) if *blur == look.blur => handle.clone(),
+            _ => {
+                let pixels = if look.blur < 0.05 {
+                    shot.pixels.clone()
+                } else {
+                    shot.pixels.blurred(look.blur * shot.scale)
+                };
+                let handle = pixels.into_handle();
+                *image = Some((look.blur, handle.clone()));
+                handle
+            }
+        };
+        let center = bounds.center();
+        let placed = Rectangle::new(
+            center + (shot.area.position() - center) * look.scale + look.offset,
+            shot.area.size() * look.scale,
+        );
+        capture::show(renderer, handle, placed, *viewport, look.opacity);
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        if self.look.hidden() {
+            return None;
+        }
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+impl<'a, Message, Theme, Renderer> From<Layer<'a, Message, Theme, Renderer>>
+    for Element<'a, Message, Theme, Renderer>
+where
+    Message: 'a,
+    Theme: 'a,
+    Renderer: Offscreen,
+{
+    fn from(layer: Layer<'a, Message, Theme, Renderer>) -> Self {
+        Element::new(layer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capture::tests::renderer;
+    use iced::advanced::clipboard;
+    use iced::{Point, Theme};
+
+    type Dyn<'a> = dyn Widget<bool, Theme, iced::Renderer> + 'a;
+
+    fn click(widget: &mut Dyn<'_>, tree: &mut Tree) -> Vec<bool> {
+        let node = layout::Node::new(Size::new(38.5, 22.0));
+        let mut messages = Vec::new();
+        for event in [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            widget.update(
+                tree,
+                &Event::Mouse(event),
+                Layout::new(&node),
+                mouse::Cursor::Available(Point::new(10.0, 10.0)),
+                &renderer(),
+                &mut clipboard::Null,
+                &mut Shell::new(&mut messages),
+                &Rectangle::with_size(Size::INFINITE),
+            );
+        }
+        messages
+    }
+
+    fn tree(widget: &Dyn<'_>) -> Tree {
+        Tree {
+            tag: widget.tag(),
+            state: widget.state(),
+            children: widget.children(),
+        }
+    }
+
+    #[test]
+    fn hidden_content_does_not_answer() {
+        for (opacity, wanted) in [(1.0, vec![true]), (0.4, vec![true]), (0.0, vec![])] {
+            let mut l = layer(crate::switch(false).on_toggle(|on| on)).opacity(opacity);
+            let w: &mut Dyn<'_> = &mut l;
+            let mut t = tree(w);
+            assert_eq!(click(w, &mut t), wanted, "{opacity}");
+        }
+    }
+
+    #[test]
+    fn values_survive_the_springs() {
+        for look in [Look::PLAIN, Look::AWAY] {
+            let back = Look::from_values(look.values());
+            for (a, b) in back.values().into_iter().zip(look.values()) {
+                assert!((a - b).abs() < 1e-5);
+            }
+        }
+        assert!(Look::PLAIN.whole() && !Look::PLAIN.hidden());
+        assert!(Look::AWAY.hidden());
+    }
+
+    #[test]
+    fn coming_in_waits_for_its_delay_then_ends_plain() {
+        let delay = Duration::from_millis(100);
+        let mut l = appear(crate::switch(false).on_toggle(|on| on)).delay(delay);
+        let w: &mut Dyn<'_> = &mut l;
+        let mut t = tree(w);
+        let node = layout::Node::new(Size::new(38.5, 22.0));
+        let start = Instant::now();
+        let mut at = |ms: u64| {
+            let now = start + Duration::from_millis(ms);
+            w.update(
+                &mut t,
+                &Event::Window(window::Event::RedrawRequested(now)),
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &renderer(),
+                &mut clipboard::Null,
+                &mut Shell::new(&mut Vec::new()),
+                &Rectangle::with_size(Size::INFINITE),
+            );
+            t.state.downcast_ref::<State>().look(now)
+        };
+        assert!(at(0).hidden());
+        assert!(at(90).hidden());
+        at(110);
+        let midway = at(230);
+        assert!(midway.opacity > 0.1 && midway.opacity < 1.0);
+        assert_eq!(at(3000), Look::PLAIN);
+    }
+}
