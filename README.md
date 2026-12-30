@@ -118,10 +118,11 @@ the others a `.color(…)`, and glass a `.tint(…)`.
 
 ## Limits
 
-- **Cached canvases.** Do not put a `canvas` that draws through a
-  `canvas::Cache` inside `appear`, `layer` or `backdrop` (iced's `qr_code` is
-  one). A cache belongs to one renderer: when the window is drawn by the GPU,
-  iced panics. The same canvas without a cache is fine.
+- **Cached canvases.** iced's `canvas::Cache` belongs to one renderer: inside
+  `appear`, `layer` or `backdrop`, it makes iced panic when the window is drawn
+  by the GPU. Use `wonderful_iced::canvas::Cache` instead (feature `canvas`),
+  which has the same methods and serves both. Widgets that hold iced's cache
+  themselves, such as `qr_code`, must stay out of these blocks.
 - **Custom shaders** do not show through glass, nor in a block while it fades.
 - **`tiny-skia`** must stay among iced's features (it is there by default).
   Without it, blocks appear without a fade and glass is a plain translucent

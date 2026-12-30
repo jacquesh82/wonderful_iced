@@ -27,6 +27,8 @@
 //!
 //! See them all: `cargo run --release --example demo`.
 
+#[cfg(feature = "canvas")]
+pub mod canvas;
 pub mod capture;
 pub mod check;
 pub mod collapse;
