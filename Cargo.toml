@@ -16,11 +16,11 @@ iced = { version = "0.14", default-features = false, features = ["advanced", "im
 
 [features]
 # Only to build the crate or its documentation on its own: an application
-# already chooses its windowing system in iced's features.
-x11 = ["iced/x11"]
+# already chooses its windowing system and executor in iced's features.
+standalone = ["iced/x11", "iced/thread-pool"]
 
 [package.metadata.docs.rs]
-features = ["x11"]
+features = ["standalone"]
 
 [dev-dependencies]
 # The demo opens a window; Fira Sans makes it look the same everywhere.

@@ -1,6 +1,6 @@
 //! Liquid glass: a pane that blurs and bends what is behind it.
 //!
-//! [`backdrop`] wraps what is behind, [`glass`] the pane, in this order in a
+//! [`backdrop()`] wraps what is behind, [`glass()`] the pane, in this order in a
 //! `stack!`:
 //!
 //! ```
@@ -100,7 +100,7 @@ pub struct Glass<'a, Message, Theme, Renderer> {
     tint: Option<Color>,
 }
 
-/// A pane of glass around `content`, over a [`backdrop`].
+/// A pane of glass around `content`, over a [`backdrop()`].
 pub fn glass<'a, Message, Theme, Renderer>(
     content: impl Into<Element<'a, Message, Theme, Renderer>>,
 ) -> Glass<'a, Message, Theme, Renderer> {

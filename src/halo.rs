@@ -1,6 +1,6 @@
 //! Hover and press veil, fading in and out behind any content.
 //!
-//! An iced button swaps its background at once. Wrapped in [`halo`], with a
+//! An iced button swaps its background at once. Wrapped in [`halo()`], with a
 //! style that keeps no hover background of its own, it eases in and out.
 
 use std::time::Instant;

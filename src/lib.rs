@@ -6,22 +6,22 @@
 //! come from the application's iced theme, or from the caller.
 //!
 //! Controls:
-//! - [`switch`]: a switch whose knob stretches while pressed;
-//! - [`check`]: a checkbox whose tick draws itself;
-//! - [`segmented`]: a choice whose pill slides like a drop;
-//! - [`slider`]: an elastic slider;
-//! - [`progress`]: a bar or a ring, for a known or unknown time.
+//! - [`switch()`]: a switch whose knob stretches while pressed;
+//! - [`check()`]: a checkbox whose tick draws itself;
+//! - [`segmented()`]: a choice whose pill slides like a drop;
+//! - [`slider()`]: an elastic slider;
+//! - [`progress()`]: a bar or a ring, for a known or unknown time.
 //!
 //! Content:
-//! - [`number`]: a number whose digits roll to their new value;
-//! - [`collapse`]: a section that unfolds;
-//! - [`skeleton`]: a placeholder crossed by a gleam;
-//! - [`halo`]: a hover and press veil that fades around any content.
+//! - [`number()`]: a number whose digits roll to their new value;
+//! - [`collapse()`]: a section that unfolds;
+//! - [`skeleton()`]: a placeholder crossed by a gleam;
+//! - [`halo()`]: a hover and press veil that fades around any content.
 //!
 //! What iced alone does not do, with either of its renderers (see
 //! [`capture`]):
-//! - [`appear`] and [`layer`]: a whole block that fades, blurs and grows;
-//! - [`backdrop`] and [`glass`]: a pane that bends what is behind it.
+//! - [`appear()`] and [`layer()`]: a whole block that fades, blurs and grows;
+//! - [`backdrop()`] and [`glass()`]: a pane that bends what is behind it.
 //!
 //! [`motion`] holds the spring behind them, and reduced motion.
 //!

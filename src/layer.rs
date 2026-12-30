@@ -1,6 +1,6 @@
 //! A whole block of content that fades, blurs, grows and moves as one.
 //!
-//! [`appear`] brings it in; [`layer`] gives control of each value. A change of
+//! [`appear()`] brings it in; [`layer()`] gives control of each value. A change of
 //! value is animated: set `opacity(0.0)` and the block fades away.
 
 use std::cell::RefCell;
