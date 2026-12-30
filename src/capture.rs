@@ -11,7 +11,8 @@
 //! - custom shaders are skipped, since only the GPU can draw them;
 //! - geometry kept in a `canvas::Cache` belongs to the renderer that made it.
 //!   When the window is drawn by the GPU, iced **panics** if the software
-//!   renderer meets it. Draw such a canvas without a cache.
+//!   renderer meets it. Use the crate's own `canvas::Cache` (feature
+//!   `canvas`), or draw such a canvas without a cache.
 
 use std::any::Any;
 use std::cell::RefCell;
