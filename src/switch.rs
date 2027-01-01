@@ -10,7 +10,7 @@ use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
 use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Theme, window};
 
 use crate::mix;
-use crate::motion::{Pace, Spring};
+use crate::motion::{self, Pace, Spring};
 use crate::press::Press;
 
 const SLIDE: Pace = Pace::new(220, 0.22);
@@ -175,7 +175,7 @@ where
         _renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
         let now = match event {
@@ -192,9 +192,8 @@ where
         {
             shell.publish(f(!self.on));
         }
-        if !state.slide.done(now) || state.press.moving(now) {
-            shell.request_redraw();
-        }
+        let moving = !state.slide.done(now) || state.press.moving(now);
+        motion::next_frame(shell, moving, layout.bounds(), viewport);
     }
 
     fn mouse_interaction(

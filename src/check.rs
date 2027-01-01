@@ -8,7 +8,7 @@ use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Theme,
 
 use crate::capture::{self, Kept};
 use crate::mix;
-use crate::motion::{Pace, Spring};
+use crate::motion::{self, Pace, Spring};
 use crate::pixels::{self, Pixels};
 use crate::press::Press;
 
@@ -171,7 +171,7 @@ where
         _renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
         let now = match event {
@@ -188,9 +188,8 @@ where
         {
             shell.publish(f(!self.on));
         }
-        if !state.drawn.done(now) || state.press.moving(now) {
-            shell.request_redraw();
-        }
+        let moving = !state.drawn.done(now) || state.press.moving(now);
+        motion::next_frame(shell, moving, layout.bounds(), viewport);
     }
 
     fn mouse_interaction(

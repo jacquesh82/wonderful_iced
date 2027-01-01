@@ -99,7 +99,10 @@ fn view(state: &State) -> Element<'_, Message> {
 There is no message per frame to handle and no subscription to run. Each widget
 keeps its motion in its own state, asks for frames while it moves, and stops
 asking once at rest. Only `skeleton` and a `progress` of unknown length keep
-moving, at 60 frames per second at most, while they are in sight.
+moving, at 60 frames per second at most.
+
+iced draws the whole window again for each frame, so widgets scrolled out of
+sight ask for none. Only `collapse` still does, since it moves what follows it.
 
 ### Reduced motion
 
@@ -128,7 +131,8 @@ the others a `.color(…)`, and glass a `.tint(…)`.
   Without it, blocks appear without a fade and glass is a plain translucent
   pane.
 - **Cost.** Glass is computed on the processor each time what is behind it
-  changes: about 3 ms for a 350 × 50 bar on a HiDPI screen, 8 ms for a
+  changes, and kept otherwise, even while the pane itself or the rest of the
+  window is animated: about 3 ms for a 350 × 50 bar on a HiDPI screen, 8 ms for a
   900 × 64 one, on a desktop machine in release mode. Prefer bars and cards to
   full-window panes, and try it with `--release`: debug builds are much slower.
 - **Glass in a `scrollable`** is not supported; the page behind it may scroll.

@@ -16,13 +16,18 @@
 //!
 //! What is behind may scroll or move: the pane follows. The pane itself must
 //! not be inside a `scrollable`, which would shift it from its backdrop.
+//!
+//! What is behind is captured again only when it may have changed: the view was
+//! built again, an event reached it, or one of its widgets asked for a frame. A
+//! motion elsewhere in the window, or in the pane itself, costs nothing here.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use iced::advanced::image::Handle;
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
-use iced::theme::Base;
+use iced::theme::{self, Base};
 use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector, window};
 
 use crate::capture::{self, Offscreen, Shot};
@@ -36,8 +41,11 @@ thread_local! {
     static WANTED: RefCell<Vec<Rectangle>> = const { RefCell::new(Vec::new()) };
     /// What the last backdrop drawn shows there. iced draws a stack from the
     /// bottom up: the backdrop comes just before its panes.
-    static BEHIND: RefCell<Vec<(Rectangle, Shot)>> = const { RefCell::new(Vec::new()) };
+    static BEHIND: RefCell<Shots> = const { RefCell::new(Vec::new()) };
 }
+
+/// Areas asked for, and what shows there.
+type Shots = Vec<(Rectangle, Rc<Shot>)>;
 
 /// An area wanted for as long as this lives.
 struct Request(Rectangle);
@@ -249,27 +257,49 @@ fn refract(shot: &Shot, pane: Rectangle, optics: &Optics, tint: Color) -> Pixels
     })
 }
 
+/// What a capture depends on, besides the content itself.
+#[derive(Debug, Clone, PartialEq)]
+struct Setting {
+    bounds: Rectangle,
+    background: Color,
+    text: Color,
+    theme: (String, theme::Style, Option<theme::Palette>),
+    cursor: mouse::Cursor,
+    scale: f32,
+}
+
+#[derive(Default)]
+struct Behind {
+    /// The captures of the last draw, and what they were made with.
+    kept: RefCell<Option<(Setting, Shots)>>,
+    /// The content may have changed since.
+    stale: Cell<bool>,
+    /// The content was moving at the last frame: it may end its motion in
+    /// this one, without asking for another.
+    moving: bool,
+}
+
 impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer>
     for Backdrop<'_, Message, Theme, Renderer>
 where
     Theme: Base,
     Renderer: Offscreen,
 {
-    // The backdrop keeps nothing: it shares the tree of its content.
     fn tag(&self) -> tree::Tag {
-        self.content.as_widget().tag()
+        tree::Tag::of::<Behind>()
     }
 
     fn state(&self) -> tree::State {
-        self.content.as_widget().state()
+        tree::State::new(Behind::default())
     }
 
     fn children(&self) -> Vec<Tree> {
-        self.content.as_widget().children()
+        vec![Tree::new(&self.content)]
     }
 
     fn diff(&self, tree: &mut Tree) {
-        self.content.as_widget().diff(tree);
+        tree.diff_children(std::slice::from_ref(&self.content));
+        tree.state.downcast_ref::<Behind>().stale.set(true);
     }
 
     fn size(&self) -> Size<Length> {
@@ -286,7 +316,10 @@ where
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.content.as_widget_mut().layout(tree, renderer, limits)
+        tree.state.downcast_ref::<Behind>().stale.set(true);
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
     }
 
     fn operate(
@@ -296,9 +329,11 @@ where
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        // It may move the focus, or scroll.
+        tree.state.downcast_ref::<Behind>().stale.set(true);
         self.content
             .as_widget_mut()
-            .operate(tree, layout, renderer, operation);
+            .operate(&mut tree.children[0], layout, renderer, operation);
     }
 
     fn mouse_interaction(
@@ -309,9 +344,13 @@ where
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        self.content
-            .as_widget()
-            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn overlay<'b>(
@@ -322,9 +361,18 @@ where
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        self.content
-            .as_widget_mut()
-            .overlay(tree, layout, renderer, viewport, translation)
+        let overlay = self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        );
+        if overlay.is_some() {
+            // An open menu acts on its widget without going through `update`.
+            tree.state.downcast_ref::<Behind>().stale.set(true);
+        }
+        overlay
     }
 
     fn update(
@@ -341,9 +389,31 @@ where
         if let Event::Window(window::Event::Rescaled(scale)) = event {
             capture::set_scale(*scale);
         }
+        // A shell of its own tells what the content asks from what the panes
+        // and the rest of the window do.
+        let mut messages = Vec::new();
+        let mut inner = Shell::new(&mut messages);
         self.content.as_widget_mut().update(
-            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            &mut inner,
+            viewport,
         );
+        let state = tree.state.downcast_mut::<Behind>();
+        if let Event::Window(window::Event::RedrawRequested(_)) = event {
+            let moving = inner.redraw_request() != window::RedrawRequest::Wait;
+            if moving || state.moving {
+                state.stale.set(true);
+            }
+            state.moving = moving;
+        } else {
+            state.stale.set(true);
+        }
+        shell.merge(inner, |message| message);
     }
 
     fn draw(
@@ -356,10 +426,11 @@ where
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        let content = &tree.children[0];
         let draw = |renderer: &mut Renderer, viewport: &Rectangle| {
             self.content
                 .as_widget()
-                .draw(tree, renderer, theme, style, layout, cursor, viewport);
+                .draw(content, renderer, theme, style, layout, cursor, viewport);
         };
         draw(renderer, viewport);
 
@@ -369,9 +440,25 @@ where
             seen.copied().collect()
         });
         let background = self.background.unwrap_or(theme.base().background_color);
-        let behind = areas
+        let setting = Setting {
+            bounds,
+            background,
+            text: style.text_color,
+            theme: (theme.name().to_owned(), theme.base(), theme.palette()),
+            cursor,
+            scale: capture::scale(),
+        };
+        let state = tree.state.downcast_ref::<Behind>();
+        let kept = match state.kept.take() {
+            Some((with, shots)) if !state.stale.get() && with == setting => shots,
+            _ => Vec::new(),
+        };
+        let behind: Shots = areas
             .into_iter()
             .filter_map(|area| {
+                if let Some((_, shot)) = kept.iter().find(|(seen, _)| *seen == area) {
+                    return Some((area, Rc::clone(shot)));
+                }
                 let shot = capture::capture(renderer, area, |renderer| {
                     renderer.fill_quad(
                         renderer::Quad {
@@ -383,9 +470,11 @@ where
                     // Content clips itself to what it is told is visible.
                     draw(renderer, &area.expand(8.0));
                 })?;
-                Some((area, shot))
+                Some((area, Rc::new(shot)))
             })
             .collect();
+        state.stale.set(false);
+        state.kept.replace(Some((setting, behind.clone())));
         BEHIND.set(behind);
     }
 }
@@ -398,7 +487,7 @@ struct State {
 }
 
 struct Drawn {
-    behind: Pixels,
+    behind: Rc<Shot>,
     pane: Rectangle,
     optics: Optics,
     tint: Color,
@@ -550,7 +639,7 @@ where
                 drawn.pane == bounds
                     && drawn.optics == self.optics
                     && drawn.tint == tint
-                    && drawn.behind == shot.pixels
+                    && (Rc::ptr_eq(&drawn.behind, &shot) || drawn.behind.pixels == shot.pixels)
             });
             if !same {
                 *image = Some(Drawn {
@@ -558,7 +647,7 @@ where
                     optics: self.optics,
                     tint,
                     handle: refract(&shot, bounds, &self.optics, tint).into_handle(),
-                    behind: shot.pixels,
+                    behind: Rc::clone(&shot),
                 });
             }
             if let Some(drawn) = &*image {
@@ -621,6 +710,8 @@ where
 mod tests {
     use super::*;
     use crate::capture::tests::renderer;
+    use iced::Theme;
+    use std::time::{Duration, Instant};
 
     const CLEAR: Optics = Optics {
         radius: 20.0,
@@ -708,5 +799,110 @@ mod tests {
         assert_eq!(count(), 1);
         drop(b);
         assert_eq!(count(), 0);
+    }
+
+    /// A page under a pane, and what the page shows there after each step.
+    struct Window<'a> {
+        page: Element<'a, bool, Theme, iced::Renderer>,
+        tree: Tree,
+        node: layout::Node,
+        renderer: iced::Renderer,
+        _pane: Request,
+    }
+
+    impl<'a> Window<'a> {
+        fn new(content: impl Into<Element<'a, bool, Theme, iced::Renderer>>) -> Self {
+            let mut page = Element::from(backdrop(content));
+            let mut tree = Tree::new(&page);
+            let renderer = renderer();
+            let limits = layout::Limits::new(Size::ZERO, Size::new(200.0, 100.0));
+            let node = page.as_widget_mut().layout(&mut tree, &renderer, &limits);
+            Self {
+                page,
+                tree,
+                node,
+                renderer,
+                _pane: Request::new(Rectangle::with_size(Size::new(40.0, 20.0))),
+            }
+        }
+
+        fn send(&mut self, event: Event) {
+            self.page.as_widget_mut().update(
+                &mut self.tree,
+                &event,
+                Layout::new(&self.node),
+                mouse::Cursor::Unavailable,
+                &self.renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Shell::new(&mut Vec::new()),
+                &Rectangle::with_size(Size::INFINITE),
+            );
+        }
+
+        fn frame(&mut self, now: Instant) -> Rc<Shot> {
+            self.send(Event::Window(window::Event::RedrawRequested(now)));
+            self.draw(&Theme::Dark)
+        }
+
+        fn draw(&mut self, theme: &Theme) -> Rc<Shot> {
+            self.page.as_widget().draw(
+                &self.tree,
+                &mut self.renderer,
+                theme,
+                &renderer::Style::default(),
+                Layout::new(&self.node),
+                mouse::Cursor::Unavailable,
+                &Rectangle::with_size(Size::INFINITE),
+            );
+            BEHIND.with_borrow(|behind| Rc::clone(&behind[0].1))
+        }
+    }
+
+    #[test]
+    fn a_still_page_is_captured_once() {
+        let mut w = Window::new(crate::switch(false).on_toggle(|on| on));
+        let first = w.frame(Instant::now());
+        for _ in 0..3 {
+            assert!(Rc::ptr_eq(&first, &w.frame(Instant::now())));
+        }
+    }
+
+    #[test]
+    fn a_page_that_may_have_changed_is_captured_again() {
+        let mut w = Window::new(crate::switch(false).on_toggle(|on| on));
+        let mut last = w.frame(Instant::now());
+        let mut changed = |what: &str, shot: Rc<Shot>| {
+            assert!(!Rc::ptr_eq(&last, &shot), "{what}");
+            last = shot;
+        };
+        w.send(Event::Mouse(mouse::Event::CursorLeft));
+        changed("event", w.frame(Instant::now()));
+        changed("theme", w.draw(&Theme::Light));
+        w.page.as_widget().diff(&mut w.tree);
+        changed("view", w.draw(&Theme::Light));
+        w.page.as_widget_mut().operate(
+            &mut w.tree,
+            Layout::new(&w.node),
+            &w.renderer,
+            &mut iced::advanced::widget::operation::focusable::focus_next::<()>(),
+        );
+        changed("operation", w.draw(&Theme::Light));
+    }
+
+    #[test]
+    fn a_motion_is_captured_up_to_its_last_frame() {
+        let mut w = Window::new(crate::switch(false).on_toggle(|on| on));
+        w.frame(Instant::now());
+        // The application answers the click: the knob slides.
+        let on: Element<'_, bool, Theme, iced::Renderer> =
+            backdrop(crate::switch(true).on_toggle(|on| on)).into();
+        w.tree.diff(&on);
+        w.page = on;
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        let moving = w.frame(after(50));
+        let end = w.frame(after(3000));
+        assert!(!Rc::ptr_eq(&moving, &end));
+        assert!(Rc::ptr_eq(&end, &w.frame(after(3016))));
     }
 }
