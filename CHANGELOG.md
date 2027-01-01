@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 — 2027-01-01
+
+### Added
+
+- `themes`: seven ready-made iced themes, from the Kinesis desktop, and `Pack`,
+  which adds the opacity, blur and light of each surface.
+- `Catalog`: the controls take any theme type, not only iced's.
+- `kthemes`, a feature: the theme of the Kinesis desktop, followed as it changes.
+- `glass`: `.material(…)`, `.highlight(…)` and `.glow(…)`, a light that follows
+  the pointer.
+
+### Changed
+
+- `switch`, `check`, `segmented` and `slider` have one more type parameter, the
+  theme. `switch::<Message>(…)` becomes `switch::<Message, _>(…)`, and a closure
+  given to `.style(…)` may have to name its type: `|theme: &Theme| …`.
+
+### Fixed
+
+- `switch`: when off, its knob stays visible in themes with softer colors.
+
 ## 0.4.0 — 2027-01-01
 
 ### Added

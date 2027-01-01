@@ -6,20 +6,20 @@
 
 use std::sync::{Arc, Weak};
 
-use iced::{Color, Rectangle};
+use iced::{Color, Point, Rectangle};
 use iced_wgpu::graphics::Viewport;
 use iced_wgpu::graphics::color::GAMMA_CORRECTION;
 use iced_wgpu::primitive;
 use iced_wgpu::wgpu;
 
 use crate::capture::Shot;
-use crate::glass::{Optics, SHADOW};
+use crate::glass::{Glow, Optics, SHADOW};
 use crate::pixels::Pixels;
 
 /// Format of the captures and of what is computed from them.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Size of `Params`, the larger of both uniforms of the shader.
-const PARAMS: usize = 64;
+const PARAMS: usize = 96;
 
 /// What ties a pane to its textures, for as long as it lives.
 pub(crate) type Key = Arc<()>;
@@ -32,6 +32,7 @@ pub(crate) struct Pane {
     pub bounds: Rectangle,
     pub optics: Optics,
     pub tint: Color,
+    pub glow: Option<Glow>,
 }
 
 /// What the graphics card keeps for a pane.
@@ -327,10 +328,16 @@ impl primitive::Primitive for Pane {
             optics,
             tint,
             bounds,
+            glow,
             ..
         } = self;
         let (half, radius, bezel) = optics.shape(*bounds);
         let center = bounds.center() - shot.area.position();
+        let glow = glow.unwrap_or(Glow {
+            at: Point::ORIGIN,
+            strength: 0.0,
+            radius: 1.0,
+        });
         let params = bytes([
             shot.area.width,
             shot.area.height,
@@ -348,6 +355,14 @@ impl primitive::Primitive for Pane {
             tint.g,
             tint.b,
             tint.a,
+            glow.at.x,
+            glow.at.y,
+            glow.strength,
+            glow.radius,
+            optics.highlight,
+            0.0,
+            0.0,
+            0.0,
         ]);
 
         let at = pipeline

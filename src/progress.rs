@@ -5,8 +5,10 @@ use std::time::Instant;
 
 use iced::advanced::widget::{Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, image, layout, mouse, renderer};
-use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Theme, window};
+use iced::theme::palette::Extended;
+use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, window};
 
+use crate::Catalog;
 use crate::capture::{self, Kept};
 use crate::motion::{self, Pace, Spring};
 use crate::pixels::Pixels;
@@ -14,6 +16,23 @@ use crate::pixels::Pixels;
 const FILL: Pace = Pace::new(420, 0.0);
 /// One turn of the unknown mode, in seconds.
 const TURN: f32 = 1.5;
+
+/// Colors of a progress bar or ring.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Style {
+    pub color: Color,
+    /// The part not reached yet.
+    pub track: Color,
+}
+
+impl Style {
+    pub fn from_palette(p: &Extended) -> Self {
+        Self {
+            color: p.primary.base.color,
+            track: p.background.base.text.scale_alpha(0.14),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Shape {
@@ -127,8 +146,9 @@ fn ring(
     })
 }
 
-impl<Message, Renderer> Widget<Message, Theme, Renderer> for Progress
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Progress
 where
+    Theme: Catalog,
     Renderer: image::Renderer<Handle = image::Handle>,
 {
     fn tag(&self) -> tree::Tag {
@@ -208,9 +228,9 @@ where
         };
         let state = tree.state.downcast_ref::<State>();
         let now = Instant::now();
-        let palette = theme.palette();
-        let color = self.color.unwrap_or(palette.primary);
-        let track = self.track.unwrap_or(palette.text.scale_alpha(0.14));
+        let style = theme.progress();
+        let color = self.color.unwrap_or(style.color);
+        let track = self.track.unwrap_or(style.track);
         let turns = now.saturating_duration_since(state.start).as_secs_f32() / TURN;
         let still = motion::reduced();
 
@@ -270,9 +290,10 @@ where
     }
 }
 
-impl<'a, Message, Renderer> From<Progress> for Element<'a, Message, Theme, Renderer>
+impl<'a, Message, Theme, Renderer> From<Progress> for Element<'a, Message, Theme, Renderer>
 where
     Message: 'a,
+    Theme: Catalog + 'a,
     Renderer: image::Renderer<Handle = image::Handle> + 'a,
 {
     fn from(progress: Progress) -> Self {

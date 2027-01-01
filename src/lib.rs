@@ -31,6 +31,12 @@
 //! With the `wgpu` feature, the graphics card computes the glass in the windows
 //! it draws.
 //!
+//! Themes:
+//! - [`themes`]: seven ready-made ones, with the materials of their surfaces;
+//! - [`Catalog`]: what the controls ask of a theme type of your own;
+//! - `kthemes`, with the feature of that name: the theme of the Kinesis
+//!   desktop, followed as it changes.
+//!
 //! [`motion`] holds the spring behind them, and reduced motion.
 //!
 //! See them all: `cargo run --release --example demo`.
@@ -38,6 +44,7 @@
 #[cfg(feature = "canvas")]
 pub mod canvas;
 pub mod capture;
+pub mod catalog;
 pub mod check;
 pub mod collapse;
 pub mod glass;
@@ -45,6 +52,8 @@ pub mod glass;
 mod gpu;
 pub mod halo;
 mod keyed;
+#[cfg(feature = "kthemes")]
+pub mod kthemes;
 pub mod layer;
 pub mod list;
 pub mod modal;
@@ -57,8 +66,10 @@ pub mod segmented;
 pub mod skeleton;
 pub mod slider;
 pub mod switch;
+pub mod themes;
 pub mod toast;
 
+pub use catalog::Catalog;
 pub use check::{Check, check};
 pub use collapse::{Collapse, collapse};
 pub use glass::{Backdrop, Glass, backdrop, glass};

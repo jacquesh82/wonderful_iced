@@ -31,7 +31,9 @@ use iced::theme::{self, Base};
 use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector, window};
 
 use crate::capture::{self, Offscreen, Shot};
+use crate::motion;
 use crate::pixels::Pixels;
+use crate::themes::Material;
 
 /// Room around the pane, for its shadow.
 pub(crate) const SHADOW: f32 = 24.0;
@@ -100,6 +102,17 @@ pub(crate) struct Optics {
     pub bezel: f32,
     pub refraction: f32,
     pub dispersion: f32,
+    pub highlight: f32,
+}
+
+/// Light under the pointer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Glow {
+    /// From the center of the pane.
+    pub at: Point,
+    pub strength: f32,
+    /// Where it has faded to about a third.
+    pub radius: f32,
 }
 
 impl Optics {
@@ -115,6 +128,8 @@ pub struct Glass<'a, Message, Theme, Renderer> {
     content: Element<'a, Message, Theme, Renderer>,
     optics: Optics,
     tint: Option<Color>,
+    material: Option<Material>,
+    glow: f32,
 }
 
 /// A pane of glass around `content`, over a [`backdrop()`].
@@ -129,8 +144,11 @@ pub fn glass<'a, Message, Theme, Renderer>(
             bezel: 22.0,
             refraction: 30.0,
             dispersion: 0.12,
+            highlight: 1.0,
         },
         tint: None,
+        material: None,
+        glow: 0.0,
     }
 }
 
@@ -170,6 +188,62 @@ impl<Message, Theme, Renderer> Glass<'_, Message, Theme, Renderer> {
     pub fn tint(mut self, tint: Color) -> Self {
         self.tint = Some(tint);
         self
+    }
+
+    /// Brightness of the light on the edge; 1 by default, 0 for none.
+    pub fn highlight(mut self, highlight: f32) -> Self {
+        self.optics.highlight = highlight.max(0.0);
+        self
+    }
+
+    /// A light that follows the pointer over the pane, from 0, none, to 1. It
+    /// stays out while motion is reduced.
+    pub fn glow(mut self, glow: f32) -> Self {
+        self.glow = glow.clamp(0.0, 1.0);
+        self
+    }
+
+    /// The opacity, blur, edge and light of a surface of a theme, over the
+    /// background color of the theme in use.
+    pub fn material(mut self, material: Material) -> Self {
+        // The edge of the desktop bends light by Snell's law, in glass twice
+        // as thick as its edge is wide. This is its shift at the very edge.
+        let strength = material.refraction.clamp(0.0, 1.0);
+        let index = 1.0 + 0.6 * strength;
+        let bent = index * index - 1.0;
+        let highlight = material.highlight.clamp(0.0, 1.0);
+        self.optics = Optics {
+            radius: self.optics.radius,
+            blur: if material.blur { 5.0 } else { 0.0 },
+            bezel: material.refraction_width.max(0.0),
+            refraction: 2.0 * material.refraction_width.max(0.0) * bent.sqrt(),
+            dispersion: if bent > 0.0 {
+                0.04 * strength * index / bent
+            } else {
+                0.0
+            },
+            highlight: (2.5 * highlight).min(1.0) / 0.7,
+        };
+        self.glow = if material.follows_pointer {
+            0.5 * highlight
+        } else {
+            0.0
+        };
+        self.material = Some(material);
+        self
+    }
+
+    /// The light under the pointer, if any.
+    fn lit(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<Glow> {
+        if self.glow <= 0.0 || motion::reduced() {
+            return None;
+        }
+        let at = cursor.position_over(bounds)?;
+        Some(Glow {
+            at: Point::ORIGIN + (at - bounds.center()),
+            strength: self.glow,
+            radius: (bounds.width.min(bounds.height) * 0.35).max(40.0),
+        })
     }
 
     /// The area to capture around the pane.
@@ -247,6 +321,7 @@ fn refract(shot: &Shot, pane: Rectangle, optics: &Optics, tint: Color) -> Pixels
         let facing = normal.x * LIGHT.x + normal.y * LIGHT.y;
         let line = (1.0 - (distance + 0.8).abs()).clamp(0.0, 1.0);
         let shine = line * (0.12 + 0.7 * facing * facing) + 0.06 * t * t * t;
+        let shine = (shine * optics.highlight).min(1.0);
         let mix = |v: f32, over: f32| {
             let v = (gray + (v - gray) * 1.15).clamp(0.0, 1.0);
             let v = v + (over - v) * tint.a;
@@ -262,6 +337,18 @@ fn refract(shot: &Shot, pane: Rectangle, optics: &Optics, tint: Color) -> Pixels
             b: mix(b, tint.b) * share,
             a: alpha,
         }
+    })
+}
+
+/// The light under the pointer, to lay on a pane of this size.
+fn shine(size: Size, scale: f32, optics: &Optics, glow: Glow) -> Pixels {
+    let (half, radius, _) = optics.shape(Rectangle::with_size(size));
+    let center = Vector::new(size.width / 2.0, size.height / 2.0);
+    Pixels::paint(size, scale, |at| {
+        let p = at - center;
+        let cover = (0.5 - edge(p, half, radius).0 * scale).clamp(0.0, 1.0);
+        let far = p.distance(glow.at) / glow.radius;
+        Color::WHITE.scale_alpha(cover * glow.strength * (-far * far).exp())
     })
 }
 
@@ -492,6 +579,8 @@ struct State {
     request: Option<Request>,
     /// The last pane drawn, and what it was made from.
     image: RefCell<Option<Drawn>>,
+    /// Where the pointer lights the pane.
+    lit: Option<Glow>,
     #[cfg(feature = "wgpu")]
     key: crate::gpu::Key,
 }
@@ -611,6 +700,14 @@ where
                 *request = Some(Request::new(area));
             }
         }
+        if let Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) = event {
+            let lit = self.lit(layout.bounds(), cursor);
+            let seen = &mut tree.state.downcast_mut::<State>().lit;
+            if *seen != lit {
+                *seen = lit;
+                shell.request_redraw();
+            }
+        }
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -637,7 +734,11 @@ where
         let bounds = layout.bounds();
         let area = self.area(bounds);
         let background = theme.base().background_color;
-        let tint = self.tint.unwrap_or(background.scale_alpha(0.22));
+        let tint = self.tint.unwrap_or_else(|| match &self.material {
+            Some(material) => material.veil(background),
+            None => background.scale_alpha(0.22),
+        });
+        let glow = self.lit(bounds, cursor);
 
         let shot = BEHIND.with_borrow_mut(|behind| {
             let at = behind.iter().position(|(seen, _)| *seen == area)?;
@@ -655,6 +756,7 @@ where
                     bounds,
                     optics: self.optics,
                     tint,
+                    glow,
                 };
                 renderer.with_layer(*viewport, |renderer| {
                     renderer.draw_primitive(shot.area, pane);
@@ -686,6 +788,10 @@ where
                 let handle = drawn.handle.clone();
                 capture::show(renderer, handle, shot.area, *viewport, 1.0);
             }
+            if let Some(glow) = glow {
+                let light = shine(bounds.size(), shot.scale, &self.optics, glow).into_handle();
+                capture::show(renderer, light, bounds, *viewport, 1.0);
+            }
         } else if !drawn {
             // No backdrop, or no software renderer: a plain translucent pane.
             renderer.fill_quad(
@@ -697,7 +803,12 @@ where
                         .color(Color::WHITE.scale_alpha(0.2)),
                     ..Default::default()
                 },
-                tint.scale_alpha(0.8 / tint.a.max(0.01)),
+                // A material has its own opacity: the desktop may blur behind.
+                if self.material.is_some() {
+                    tint
+                } else {
+                    tint.scale_alpha(0.8 / tint.a.max(0.01))
+                },
             );
         }
         renderer.with_layer(*viewport, |renderer| {
@@ -751,6 +862,7 @@ mod tests {
         bezel: 16.0,
         refraction: 24.0,
         dispersion: 0.0,
+        highlight: 1.0,
     };
 
     /// Vertical stripes of 4 px behind a 120 × 60 pane.
@@ -792,6 +904,41 @@ mod tests {
         // 30 px of flat glass, then 12 px of bezel.
         assert!((85..115).all(|x| !changed(x as f32 + 0.25)));
         assert!((42..54).any(|x| changed(x as f32 + 0.25)));
+    }
+
+    #[test]
+    fn a_material_sets_the_glass() {
+        let plain = Material::default();
+        let pane = |material| {
+            glass::<(), Theme, iced::Renderer>(iced::widget::Space::new())
+                .radius(9.0)
+                .material(material)
+        };
+        let flat = pane(plain);
+        assert_eq!((flat.optics.refraction, flat.optics.blur), (0.0, 0.0));
+        assert_eq!((flat.optics.radius, flat.glow), (9.0, 0.0));
+
+        let clear = pane(crate::themes::Pack::glass().menus);
+        assert!(clear.optics.blur > 0.0 && clear.optics.dispersion > 0.0);
+        // Snell's law: 16.4 px at the very edge, for 12 px of edge.
+        assert!((clear.optics.refraction - 16.35).abs() < 0.1);
+        assert!((clear.glow - 0.07).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_light_is_under_the_pointer_and_inside_the_pane() {
+        let size = Size::new(120.0, 60.0);
+        let glow = Glow {
+            at: Point::new(-50.0, -20.0),
+            strength: 0.5,
+            radius: 40.0,
+        };
+        let light = shine(size, 1.0, &CLEAR, glow);
+        let alpha = |x, y| light.get(x, y)[3];
+        assert!(alpha(12, 12) > 100, "{}", alpha(12, 12));
+        assert!(alpha(60, 30) < alpha(12, 12));
+        assert_eq!(alpha(0, 0), 0, "beyond the round corner");
+        assert!(alpha(115, 50) < 3);
     }
 
     #[test]
@@ -945,6 +1092,7 @@ mod tests {
         (shot, pane): (&Arc<Shot>, Rectangle),
         optics: Optics,
         tint: Color,
+        glow: Option<crate::glass::Glow>,
         under: Color,
     ) -> [Vec<u8>; 2] {
         use iced::advanced::Renderer as _;
@@ -952,6 +1100,7 @@ mod tests {
         use iced_wgpu::primitive::Renderer as _;
 
         let image = refract(shot, pane, &optics, tint).into_handle();
+        let light = glow.map(|glow| shine(pane.size(), shot.scale, &optics, glow).into_handle());
         let size = Size::new(400, 300);
         let window = Rectangle::with_size(Size::new(200.0, 150.0));
         [false, true].map(|shader| {
@@ -963,10 +1112,14 @@ mod tests {
                     bounds: pane,
                     optics,
                     tint,
+                    glow,
                 };
                 gpu.with_layer(window, |gpu| gpu.draw_primitive(shot.area, pane));
             } else {
                 capture::show(gpu, image.clone(), shot.area, window, 1.0);
+                if let Some(light) = &light {
+                    capture::show(gpu, light.clone(), pane, window, 1.0);
+                }
             }
             gpu.screenshot(size, 2.0, under)
         })
@@ -988,7 +1141,7 @@ mod tests {
                     dispersion: 0.12,
                     ..CLEAR
                 };
-                let [a, b] = both(&mut gpu, (&shot, pane), optics, tint, Color::WHITE);
+                let [a, b] = both(&mut gpu, (&shot, pane), optics, tint, None, Color::WHITE);
                 let gaps: Vec<u32> = a
                     .iter()
                     .zip(&b)
@@ -1001,6 +1154,36 @@ mod tests {
                 let most = if blur == 0.0 { 1 } else { 8 };
                 assert!(mean < 1.0 && worst <= most, "blur {blur}: {mean} {worst}");
             }
+        }
+    }
+
+    #[cfg(feature = "wgpu")]
+    #[test]
+    fn the_graphics_card_lights_it_the_same() {
+        let Some(mut gpu) = crate::capture::tests::gpu() else {
+            return;
+        };
+        let (shot, pane) = stripes();
+        let shot = Arc::new(shot);
+        let glow = Glow {
+            at: Point::new(-40.0, 12.0),
+            strength: 0.5,
+            radius: 40.0,
+        };
+        for highlight in [0.0, 0.5, 1.43] {
+            let optics = Optics { highlight, ..CLEAR };
+            let tint = Color::from_rgba(0.1, 0.1, 0.2, 0.42);
+            let [a, b] = both(
+                &mut gpu,
+                (&shot, pane),
+                optics,
+                tint,
+                Some(glow),
+                Color::WHITE,
+            );
+            let worst = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).max();
+            // The light is a second image on one side: one more rounding.
+            assert!(worst <= Some(3), "{highlight}: {worst:?}");
         }
     }
 
@@ -1025,6 +1208,7 @@ mod tests {
             (&shot, pane),
             CLEAR,
             Color::TRANSPARENT,
+            None,
             Color::WHITE,
         );
         assert!(a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 14));

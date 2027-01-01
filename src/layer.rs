@@ -643,7 +643,7 @@ mod tests {
 
     #[test]
     fn its_end_is_told_once_even_out_of_sight() {
-        let content = || crate::switch::<bool>(false);
+        let content = || crate::switch::<bool, Theme>(false);
         let mut shown = layer(content()).on_end(true);
         let mut t = tree(&shown as &Dyn<'_>);
         let mut gone = layer(content()).opacity(0.0).on_end(true);

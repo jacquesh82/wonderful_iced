@@ -6,10 +6,10 @@ use std::time::Instant;
 
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
-use iced::{
-    Border, Color, Element, Event, Length, Point, Rectangle, Shadow, Size, Theme, Vector, window,
-};
+use iced::theme::palette::Extended;
+use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Shadow, Size, Vector, window};
 
+use crate::catalog::{Catalog, StyleFn};
 use crate::mix;
 use crate::motion::{self, Pace, Spring};
 use crate::press::Press;
@@ -33,8 +33,12 @@ pub struct Style {
 }
 
 impl Style {
-    pub fn from_theme(theme: &Theme) -> Self {
-        let p = theme.extended_palette();
+    pub fn from_theme(theme: &iced::Theme) -> Self {
+        Self::from_palette(theme.extended_palette())
+    }
+
+    /// The same, for any theme with such a palette.
+    pub fn from_palette(p: &Extended) -> Self {
         let base = p.background.base;
         Self {
             track: mix(base.color, base.text, 0.25),
@@ -45,7 +49,7 @@ impl Style {
     }
 }
 
-pub struct Slider<'a, Message> {
+pub struct Slider<'a, Message, Theme = iced::Theme> {
     range: RangeInclusive<f32>,
     value: f32,
     step: Option<f32>,
@@ -53,11 +57,14 @@ pub struct Slider<'a, Message> {
     on_release: Option<Message>,
     width: Length,
     id: Option<Id>,
-    style: Box<dyn Fn(&Theme) -> Style + 'a>,
+    style: Option<StyleFn<'a, Theme, Style>>,
 }
 
 /// A slider at `value`; disabled until [`Slider::on_change`] is given.
-pub fn slider<'a, Message>(range: RangeInclusive<f32>, value: f32) -> Slider<'a, Message> {
+pub fn slider<'a, Message, Theme>(
+    range: RangeInclusive<f32>,
+    value: f32,
+) -> Slider<'a, Message, Theme> {
     Slider {
         range,
         value,
@@ -66,11 +73,11 @@ pub fn slider<'a, Message>(range: RangeInclusive<f32>, value: f32) -> Slider<'a,
         on_release: None,
         width: Length::Fill,
         id: None,
-        style: Box::new(Style::from_theme),
+        style: None,
     }
 }
 
-impl<'a, Message> Slider<'a, Message> {
+impl<'a, Message, Theme> Slider<'a, Message, Theme> {
     pub fn on_change(mut self, f: impl Fn(f32) -> Message + 'a) -> Self {
         self.on_change = Some(Box::new(f));
         self
@@ -99,7 +106,7 @@ impl<'a, Message> Slider<'a, Message> {
     }
 
     pub fn style(mut self, style: impl Fn(&Theme) -> Style + 'a) -> Self {
-        self.style = Box::new(style);
+        self.style = Some(Box::new(style));
         self
     }
 
@@ -140,8 +147,9 @@ struct State {
     press: Press,
 }
 
-impl<Message, Renderer> Widget<Message, Theme, Renderer> for Slider<'_, Message>
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Slider<'_, Message, Theme>
 where
+    Theme: Catalog,
     Message: Clone,
     Renderer: iced::advanced::Renderer,
 {
@@ -291,7 +299,10 @@ where
     ) {
         let state = tree.state.downcast_ref::<State>();
         let now = Instant::now();
-        let style = (self.style)(theme);
+        let style = self
+            .style
+            .as_ref()
+            .map_or_else(|| theme.slider(), |style| style(theme));
         let alpha = if self.on_change.is_some() { 1.0 } else { 0.45 };
         let bounds = layout.bounds();
         let held = state.press.value(now);
@@ -347,12 +358,14 @@ where
     }
 }
 
-impl<'a, Message, Renderer> From<Slider<'a, Message>> for Element<'a, Message, Theme, Renderer>
+impl<'a, Message, Theme, Renderer> From<Slider<'a, Message, Theme>>
+    for Element<'a, Message, Theme, Renderer>
 where
     Message: Clone + 'a,
+    Theme: Catalog + 'a,
     Renderer: iced::advanced::Renderer + 'a,
 {
-    fn from(slider: Slider<'a, Message>) -> Self {
+    fn from(slider: Slider<'a, Message, Theme>) -> Self {
         Element::new(slider)
     }
 }

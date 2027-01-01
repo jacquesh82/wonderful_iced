@@ -7,7 +7,8 @@
 use std::time::Duration;
 
 use iced::widget::{
-    Space, button, column, container, mouse_area, operation, pin, row, scrollable, stack, text,
+    Space, button, column, container, mouse_area, operation, pick_list, pin, row, scrollable,
+    stack, text,
 };
 use iced::{
     Alignment, Border, Center, Color, Element, Fill, Font, Length, Point, Subscription, Task,
@@ -15,7 +16,7 @@ use iced::{
 };
 use wonderful_iced::{
     appear, backdrop, check, collapse, glass, halo, layer, list, modal, motion, number, progress,
-    segmented, skeleton, slider, switch, toast, toasts,
+    segmented, skeleton, slider, switch, themes::Pack, toast, toasts,
 };
 
 const PAGES: [&str; 5] = ["Home", "Controls", "Layers", "Overlays", "Glass"];
@@ -57,6 +58,8 @@ struct Demo {
     rooms: [Room; 4],
     current: usize,
     light: bool,
+    /// One of the crate's themes, instead of the demo's own.
+    chosen: Option<Pack>,
     reduced: bool,
     page: usize,
     // Controls
@@ -104,6 +107,7 @@ impl Default for Demo {
             ],
             current: 0,
             light: false,
+            chosen: None,
             reduced: false,
             page: std::env::args()
                 .nth(1)
@@ -135,6 +139,9 @@ enum Message {
     Lights(bool),
     Heating(bool),
     Light(bool),
+    Pack(Box<Pack>),
+    #[cfg(feature = "kthemes")]
+    Desktop(Box<wonderful_iced::kthemes::Desktop>),
     Reduced(bool),
     Page(usize),
     Check(usize, bool),
@@ -171,7 +178,12 @@ impl Demo {
         } else {
             Subscription::none()
         };
-        Subscription::batch([tab, load])
+        #[cfg(feature = "kthemes")]
+        let desktop =
+            wonderful_iced::kthemes::follow().map(|desktop| Message::Desktop(Box::new(desktop)));
+        #[cfg(not(feature = "kthemes"))]
+        let desktop = Subscription::none();
+        Subscription::batch([tab, load, desktop])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -188,7 +200,17 @@ impl Demo {
                 room.heating = on;
                 room.watts += if on { 850 } else { -850 };
             }
-            Message::Light(on) => self.light = on,
+            Message::Light(on) => {
+                self.light = on;
+                self.chosen = None;
+            }
+            Message::Pack(pack) => self.chosen = Some(*pack),
+            #[cfg(feature = "kthemes")]
+            Message::Desktop(desktop) => {
+                self.chosen = Some(desktop.pack);
+                self.reduced = desktop.reduced_motion;
+                motion::set_reduced(self.reduced);
+            }
             Message::Reduced(on) => {
                 self.reduced = on;
                 motion::set_reduced(on);
@@ -240,6 +262,9 @@ impl Demo {
     }
 
     fn theme(&self) -> Theme {
+        if let Some(pack) = &self.chosen {
+            return pack.theme.clone();
+        }
         let palette = if self.light {
             theme::Palette {
                 background: color!(0xf4f5f9),
@@ -272,7 +297,7 @@ impl Demo {
                 segmented(PAGES, self.page)
                     .size(14)
                     .style(|theme| segmented::Style {
-                        text_selected: Color::WHITE,
+                        text_selected: on_accent(theme),
                         ..segmented::Style::from_theme(theme)
                     })
                     .on_select(Message::Page),
@@ -321,6 +346,11 @@ impl Demo {
         container(
             column![
                 text("Settings").size(20),
+                pick_list(Pack::all(), self.chosen.clone(), |pack| Message::Pack(
+                    Box::new(pack)
+                ))
+                .placeholder("Theme")
+                .width(Fill),
                 setting("Light theme", self.light, Message::Light),
                 setting("Reduced motion", self.reduced, Message::Reduced),
                 plain_button("Done", Message::Close),
@@ -450,7 +480,7 @@ impl Demo {
                 .label(task)
                 .text_size(15)
                 .style(|theme| check::Style {
-                    tick: Color::WHITE,
+                    tick: on_accent(theme),
                     ..check::Style::from_theme(theme)
                 })
                 .on_toggle(move |on| Message::Check(n, on))
@@ -494,7 +524,7 @@ impl Demo {
                     .width(Fill)
                     .size(14)
                     .style(|theme| segmented::Style {
-                        text_selected: Color::WHITE,
+                        text_selected: on_accent(theme),
                         ..segmented::Style::from_theme(theme)
                     })
                     .on_select(Message::Quality),
@@ -684,6 +714,10 @@ impl Demo {
             .padding([16, 26]),
         )
         .radius(40.0);
+        let dock = match &self.chosen {
+            Some(pack) => dock.material(pack.launcher),
+            None => dock,
+        };
         mouse_area(stack![
             backdrop(page),
             pin(lens).x(self.lens.x - 75.0).y(self.lens.y - 75.0),
@@ -780,6 +814,16 @@ fn surface(theme: &Theme) -> container::Style {
     container::Style::default()
         .background(fill)
         .border(Border::default().rounded(14))
+}
+
+/// White where it shows on the accent, else what the theme puts there.
+fn on_accent(theme: &Theme) -> Color {
+    let accent = theme.extended_palette().primary.base;
+    if accent.color.relative_contrast(Color::WHITE) >= 3.0 {
+        Color::WHITE
+    } else {
+        accent.text
+    }
 }
 
 /// Opaque, for what stands over the page.

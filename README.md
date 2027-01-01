@@ -74,11 +74,11 @@ Put `modal` and `toasts` at the root of the view.
 ```toml
 [dependencies]
 iced = "0.14"
-wonderful_iced = { version = "0.4", features = ["wgpu"] }
+wonderful_iced = { version = "0.5", features = ["wgpu"] }
 ```
 
 Or from this repository, with
-`git = "https://github.com/jacquesh82/wonderful_iced", tag = "v0.4.0"` in place
+`git = "https://github.com/jacquesh82/wonderful_iced", tag = "v0.5.0"` in place
 of the version. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Use
@@ -135,6 +135,26 @@ Every widget then changes state at once.
 
 Widgets take their colors from your iced theme. Controls accept a `.style(…)`,
 the others a `.color(…)`, and glass a `.tint(…)`.
+
+`themes` holds seven ready-made ones, from the Kinesis desktop: `slate`,
+`light`, `glass`, `amber`, `ink`, `forest` and `high_contrast`. They are plain
+iced themes, so iced's own widgets follow too:
+
+```rust
+fn theme(&self) -> iced::Theme {
+    wonderful_iced::themes::slate()
+}
+```
+
+A `themes::Pack` adds how much each surface lets through: its opacity, blur,
+edge and light. A pane of glass takes them with `.material(pack.menus)`.
+
+**A theme type of your own.** Implement `Catalog` for it: one method gives its
+colors, the others restyle each control if you wish.
+
+**Follow the desktop.** With the `kthemes` feature, `kthemes::follow()` is a
+subscription that tells the theme of the Kinesis desktop, then each new one,
+and whether to reduce motion. On another desktop it says nothing.
 
 ## Limits
 

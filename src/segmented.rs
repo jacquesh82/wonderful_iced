@@ -5,11 +5,12 @@ use std::time::Instant;
 use iced::advanced::text::{self, Paragraph as _};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
+use iced::theme::palette::Extended;
 use iced::{
-    Border, Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Size, Theme, alignment,
-    window,
+    Border, Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Size, alignment, window,
 };
 
+use crate::catalog::{Catalog, StyleFn};
 use crate::mix;
 use crate::motion::{self, Pace, Spring};
 use crate::press::{By, Press};
@@ -32,8 +33,12 @@ pub struct Style {
 }
 
 impl Style {
-    pub fn from_theme(theme: &Theme) -> Self {
-        let p = theme.extended_palette();
+    pub fn from_theme(theme: &iced::Theme) -> Self {
+        Self::from_palette(theme.extended_palette())
+    }
+
+    /// The same, for any theme with such a palette.
+    pub fn from_palette(p: &Extended) -> Self {
         let text = p.background.base.text;
         Self {
             track: text.scale_alpha(0.09),
@@ -45,7 +50,7 @@ impl Style {
     }
 }
 
-pub struct Segmented<'a, Message> {
+pub struct Segmented<'a, Message, Theme = iced::Theme> {
     labels: Vec<String>,
     selected: usize,
     on_select: Option<Box<dyn Fn(usize) -> Message + 'a>>,
@@ -54,15 +59,15 @@ pub struct Segmented<'a, Message> {
     font: Option<Font>,
     height: f32,
     id: Option<Id>,
-    style: Box<dyn Fn(&Theme) -> Style + 'a>,
+    style: Option<StyleFn<'a, Theme, Style>>,
 }
 
 /// Options side by side, the one at index `selected` being chosen; disabled
 /// until [`Segmented::on_select`] is given.
-pub fn segmented<'a, Message>(
+pub fn segmented<'a, Message, Theme>(
     labels: impl IntoIterator<Item = impl Into<String>>,
     selected: usize,
-) -> Segmented<'a, Message> {
+) -> Segmented<'a, Message, Theme> {
     Segmented {
         labels: labels.into_iter().map(Into::into).collect(),
         selected,
@@ -72,11 +77,11 @@ pub fn segmented<'a, Message>(
         font: None,
         height: 34.0,
         id: None,
-        style: Box::new(Style::from_theme),
+        style: None,
     }
 }
 
-impl<'a, Message> Segmented<'a, Message> {
+impl<'a, Message, Theme> Segmented<'a, Message, Theme> {
     pub fn on_select(mut self, f: impl Fn(usize) -> Message + 'a) -> Self {
         self.on_select = Some(Box::new(f));
         self
@@ -111,7 +116,7 @@ impl<'a, Message> Segmented<'a, Message> {
     }
 
     pub fn style(mut self, style: impl Fn(&Theme) -> Style + 'a) -> Self {
-        self.style = Box::new(style);
+        self.style = Some(Box::new(style));
         self
     }
 }
@@ -157,8 +162,9 @@ impl State {
     }
 }
 
-impl<Message, Renderer> Widget<Message, Theme, Renderer> for Segmented<'_, Message>
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Segmented<'_, Message, Theme>
 where
+    Theme: Catalog,
     Renderer: text::Renderer<Font = Font>,
 {
     fn tag(&self) -> tree::Tag {
@@ -316,7 +322,10 @@ where
     ) {
         let state = tree.state.downcast_ref::<State>();
         let now = Instant::now();
-        let style = (self.style)(theme);
+        let style = self
+            .style
+            .as_ref()
+            .map_or_else(|| theme.segmented(), |style| style(theme));
         let alpha = if self.on_select.is_some() { 1.0 } else { 0.45 };
         let bounds = layout.bounds();
         let mut fill = |bounds: Rectangle, border: Border, color: Color| {
@@ -380,12 +389,14 @@ where
     }
 }
 
-impl<'a, Message, Renderer> From<Segmented<'a, Message>> for Element<'a, Message, Theme, Renderer>
+impl<'a, Message, Theme, Renderer> From<Segmented<'a, Message, Theme>>
+    for Element<'a, Message, Theme, Renderer>
 where
     Message: 'a,
+    Theme: Catalog + 'a,
     Renderer: text::Renderer<Font = Font> + 'a,
 {
-    fn from(segmented: Segmented<'a, Message>) -> Self {
+    fn from(segmented: Segmented<'a, Message, Theme>) -> Self {
         Element::new(segmented)
     }
 }
@@ -419,9 +430,9 @@ mod tests {
         assert_eq!(send(&mut t, &[(down(), third), (up(), third)]), [2]);
         // Already chosen: nothing to say.
         let second = Point::new(150.0, 15.0);
-        assert_eq!(send(&mut t, &[(down(), second), (up(), second)]), []);
+        assert!(send(&mut t, &[(down(), second), (up(), second)]).is_empty());
         // Arrows need the focus.
-        assert_eq!(send(&mut t, &[(key(Named::ArrowLeft), third)]), []);
+        assert!(send(&mut t, &[(key(Named::ArrowLeft), third)]).is_empty());
         t.state.downcast_mut::<State>().press.focus();
         assert_eq!(send(&mut t, &[(key(Named::ArrowLeft), third)]), [0]);
         assert_eq!(send(&mut t, &[(key(Named::ArrowRight), third)]), [2]);
