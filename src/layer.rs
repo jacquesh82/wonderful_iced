@@ -175,6 +175,8 @@ enum Entrance {
 struct State {
     springs: [Spring; 5],
     entrance: Entrance,
+    /// Sent away by the widget that holds the block, whatever the view says.
+    away: Option<Look>,
     /// Moving, or about to: its end is still to be told.
     under_way: bool,
     shot: RefCell<Option<Shot>>,
@@ -226,6 +228,35 @@ impl State {
     }
 }
 
+/// For the widgets of the crate that hold layers.
+impl<Message, Theme, Renderer> Layer<'_, Message, Theme, Renderer> {
+    /// The look wanted, by the view or by the widget that holds the block.
+    fn sought(&self, state: &State) -> Look {
+        state.away.unwrap_or(self.look)
+    }
+
+    /// Already there: no entrance.
+    pub(crate) fn settle(&self, tree: &mut Tree) {
+        let state = tree.state.downcast_mut::<State>();
+        state.springs = self.look.values().map(Spring::rest);
+        state.entrance = Entrance::Done;
+    }
+}
+
+/// Sends the block of a layer away.
+pub(crate) fn send_away(tree: &mut Tree, look: Look, pace: Pace, now: Instant) {
+    let state = tree.state.downcast_mut::<State>();
+    state.away = Some(look);
+    state.entrance = Entrance::Done;
+    state.aim(look, pace.effective(), now);
+}
+
+/// Whether the block of a layer has come to rest.
+pub(crate) fn at_rest(tree: &Tree, now: Instant) -> bool {
+    let state = tree.state.downcast_ref::<State>();
+    matches!(state.entrance, Entrance::Done) && !state.moving(now)
+}
+
 impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer>
     for Layer<'_, Message, Theme, Renderer>
 where
@@ -242,6 +273,7 @@ where
                 Some(_) => Entrance::Ahead,
                 None => Entrance::Done,
             },
+            away: None,
             under_way: false,
             shot: RefCell::new(None),
             image: RefCell::new(None),
@@ -258,7 +290,7 @@ where
         // The application drew its view again: the content may have changed.
         state.forget();
         if matches!(state.entrance, Entrance::Done) {
-            state.aim(self.look, self.pace.effective(), Instant::now());
+            state.aim(self.sought(state), self.pace.effective(), Instant::now());
         }
     }
 
@@ -289,7 +321,8 @@ where
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        if !self.look.hidden() {
+        let hidden = self.sought(tree.state.downcast_ref()).hidden();
+        if !hidden {
             self.content.as_widget_mut().operate(
                 &mut tree.children[0],
                 layout,
@@ -313,7 +346,7 @@ where
         let state = tree.state.downcast_mut::<State>();
 
         // Once hidden, or on its way there, the content no longer answers.
-        if !self.look.hidden() || matches!(event, Event::Window(_)) {
+        if !self.sought(state).hidden() || matches!(event, Event::Window(_)) {
             let mut messages = Vec::new();
             let mut inner = Shell::new(&mut messages);
             self.content.as_widget_mut().update(
@@ -344,7 +377,7 @@ where
                 if let Entrance::At(start) = state.entrance {
                     if *now >= start || motion::reduced() {
                         state.entrance = Entrance::Done;
-                        state.aim(self.look, self.pace.effective(), *now);
+                        state.aim(self.sought(state), self.pace.effective(), *now);
                     } else {
                         shell.request_redraw_at(start);
                     }
@@ -374,7 +407,7 @@ where
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        if self.look.hidden() {
+        if self.sought(tree.state.downcast_ref()).hidden() {
             return mouse::Interaction::default();
         }
         self.content.as_widget().mouse_interaction(
@@ -463,7 +496,7 @@ where
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        if self.look.hidden() {
+        if self.sought(tree.state.downcast_ref()).hidden() {
             return None;
         }
         self.content.as_widget_mut().overlay(
@@ -586,6 +619,7 @@ mod tests {
             let mut state = State {
                 springs: Look::PLAIN.values().map(Spring::rest),
                 entrance: Entrance::Done,
+                away: None,
                 under_way: false,
                 shot: RefCell::new(None),
                 image: RefCell::new(None),

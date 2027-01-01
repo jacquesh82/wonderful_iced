@@ -16,7 +16,12 @@
 //! - [`number()`]: a number whose digits roll to their new value;
 //! - [`collapse()`]: a section that unfolds;
 //! - [`skeleton()`]: a placeholder crossed by a gleam;
-//! - [`halo()`]: a hover and press veil that fades around any content.
+//! - [`halo()`]: a hover and press veil that fades around any content;
+//! - [`list()`]: rows that slide to their new place.
+//!
+//! Over the page:
+//! - [`modal()`]: a dialog, or a panel along an edge;
+//! - [`toasts()`]: messages that come, wait, and leave.
 //!
 //! What iced alone does not do, with either of its renderers (see
 //! [`capture`]):
@@ -39,7 +44,10 @@ pub mod glass;
 #[cfg(feature = "wgpu")]
 mod gpu;
 pub mod halo;
+mod keyed;
 pub mod layer;
+pub mod list;
+pub mod modal;
 pub mod motion;
 pub mod number;
 mod pixels;
@@ -49,18 +57,22 @@ pub mod segmented;
 pub mod skeleton;
 pub mod slider;
 pub mod switch;
+pub mod toast;
 
 pub use check::{Check, check};
 pub use collapse::{Collapse, collapse};
 pub use glass::{Backdrop, Glass, backdrop, glass};
 pub use halo::{Halo, halo};
 pub use layer::{Layer, Look, appear, layer};
+pub use list::{List, list};
+pub use modal::{Modal, modal};
 pub use number::{Number, number};
 pub use progress::{Progress, progress};
 pub use segmented::{Segmented, segmented};
 pub use skeleton::{Skeleton, skeleton};
 pub use slider::{Slider, slider};
 pub use switch::{Switch, switch};
+pub use toast::{Toast, Toasts, toast, toasts};
 
 use iced::Color;
 

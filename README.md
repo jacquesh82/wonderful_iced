@@ -46,6 +46,18 @@ iced's `wgpu` renderer, which is its default.
 
 They act on release, so leaving first cancels, and work from the keyboard.
 
+## Over the page
+
+![Rows slide to their new place, toasts come and leave in a corner, a settings panel slides in, and a dialog opens over the darkened page](assets/overlays.gif)
+
+| Widget | What it does |
+|---|---|
+| `modal` | A dialog in the middle of the page, or a panel along an edge. Escape or a press outside closes it, and the focus stays inside. |
+| `toasts` | Messages in a corner. Each leaves after its time, which waits under the pointer, or when pressed; then you remove it from your list. |
+| `list` | Rows with a key slide to their new place when others come, leave or are sorted. |
+
+Put `modal` and `toasts` at the root of the view.
+
 ## Content
 
 ![A home panel: the temperature rolls to its new value, and every number rolls when another room is chosen](assets/home.gif)
