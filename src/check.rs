@@ -1,10 +1,13 @@
-//! A checkbox whose tick draws itself.
+//! A checkbox whose tick draws itself, with its label.
 
 use std::time::Instant;
 
+use iced::advanced::text::{self, Paragraph as _};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, image, layout, mouse, renderer};
-use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Theme, window};
+use iced::{
+    Border, Color, Element, Event, Font, Length, Point, Rectangle, Size, Theme, alignment, window,
+};
 
 use crate::capture::{self, Kept};
 use crate::mix;
@@ -40,6 +43,9 @@ pub struct Check<'a, Message> {
     on: bool,
     on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
     size: f32,
+    label: Option<String>,
+    text_size: Option<iced::Pixels>,
+    font: Option<Font>,
     id: Option<Id>,
     style: Box<dyn Fn(&Theme) -> Style + 'a>,
 }
@@ -50,6 +56,9 @@ pub fn check<'a, Message>(on: bool) -> Check<'a, Message> {
         on,
         on_toggle: None,
         size: 20.0,
+        label: None,
+        text_size: None,
+        font: None,
         id: None,
         style: Box::new(Style::from_theme),
     }
@@ -61,8 +70,28 @@ impl<'a, Message> Check<'a, Message> {
         self
     }
 
+    /// Side of the box.
     pub fn size(mut self, size: f32) -> Self {
         self.size = size.max(8.0);
+        self
+    }
+
+    /// Text beside the box, in the current text color. A press on it counts as
+    /// a press on the box.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Size of the label.
+    pub fn text_size(mut self, size: impl Into<iced::Pixels>) -> Self {
+        self.text_size = Some(size.into());
+        self
+    }
+
+    /// Font of the label.
+    pub fn font(mut self, font: Font) -> Self {
+        self.font = Some(font);
         self
     }
 
@@ -74,6 +103,27 @@ impl<'a, Message> Check<'a, Message> {
     pub fn style(mut self, style: impl Fn(&Theme) -> Style + 'a) -> Self {
         self.style = Box::new(style);
         self
+    }
+}
+
+/// The label as iced wants it, in `bounds`.
+fn written<Content, Renderer: text::Renderer<Font = Font>>(
+    content: Content,
+    bounds: Size,
+    size: Option<iced::Pixels>,
+    font: Option<Font>,
+    renderer: &Renderer,
+) -> text::Text<Content, Font> {
+    text::Text {
+        content,
+        bounds,
+        size: size.unwrap_or_else(|| renderer.default_size()),
+        line_height: text::LineHeight::default(),
+        font: font.unwrap_or_else(|| renderer.default_font()),
+        align_x: text::Alignment::Default,
+        align_y: alignment::Vertical::Top,
+        shaping: text::Shaping::Advanced,
+        wrapping: text::Wrapping::default(),
     }
 }
 
@@ -107,7 +157,7 @@ fn tick(side: f32, scale: f32, progress: f32, color: Color) -> Pixels {
 
 impl<Message, Renderer> Widget<Message, Theme, Renderer> for Check<'_, Message>
 where
-    Renderer: image::Renderer<Handle = image::Handle>,
+    Renderer: image::Renderer<Handle = image::Handle> + text::Renderer<Font = Font>,
 {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
@@ -140,10 +190,39 @@ where
     fn layout(
         &mut self,
         _tree: &mut Tree,
-        _renderer: &Renderer,
+        renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        layout::atomic(limits, self.size, self.size)
+        let square = layout::Node::new(Size::new(self.size, self.size));
+        let Some(label) = &self.label else {
+            return layout::Node::with_children(
+                limits.resolve(Length::Shrink, Length::Shrink, square.size()),
+                vec![square],
+            );
+        };
+        let left = self.size * 1.5;
+        let room = Size::new((limits.max().width - left).max(0.0), f32::INFINITY);
+        let text = written(label.as_str(), room, self.text_size, self.font, renderer);
+        let line = f32::from(text.line_height.to_absolute(text.size));
+        let text = Renderer::Paragraph::with_text(text).min_bounds();
+        // The box sits in the middle of the first line.
+        let (down, text_down) = (
+            ((line - self.size) / 2.0).max(0.0),
+            ((self.size - line) / 2.0).max(0.0),
+        );
+        let natural = Size::new(
+            left + text.width,
+            (down + self.size).max(text_down + text.height),
+        );
+        layout::Node::with_children(
+            limits.resolve(Length::Shrink, Length::Shrink, natural),
+            vec![
+                square.move_to(Point::new(0.0, down)),
+                // Rounded up: at its exact width, the last word may wrap.
+                layout::Node::new(Size::new(text.width.ceil(), text.height))
+                    .move_to(Point::new(left, text_down)),
+            ],
+        )
     }
 
     fn operate(
@@ -159,6 +238,9 @@ where
                 layout.bounds(),
                 &mut tree.state.downcast_mut::<State>().press,
             );
+        }
+        if let Some(label) = &self.label {
+            operation.text(None, layout.bounds(), label);
         }
     }
 
@@ -212,7 +294,7 @@ where
         tree: &Tree,
         renderer: &mut Renderer,
         theme: &Theme,
-        _style: &renderer::Style,
+        inherited: &renderer::Style,
         layout: Layout<'_>,
         _cursor: mouse::Cursor,
         viewport: &Rectangle,
@@ -222,7 +304,22 @@ where
         let drawn = state.drawn.value(now).clamp(0.0, 1.0);
         let style = (self.style)(theme);
         let alpha = if self.on_toggle.is_some() { 1.0 } else { 0.45 };
-        let bounds = layout.bounds();
+        let mut parts = layout.children();
+        let Some(bounds) = parts.next().map(|square| square.bounds()) else {
+            return;
+        };
+        if let (Some(label), Some(place)) = (&self.label, parts.next()) {
+            let place = place.bounds();
+            let text = written(
+                label.clone(),
+                place.size(),
+                self.text_size,
+                self.font,
+                renderer,
+            );
+            let color = inherited.text_color.scale_alpha(alpha);
+            renderer.fill_text(text, place.position(), color, *viewport);
+        }
         // The box gives a little under the finger.
         let square = bounds.shrink(self.size * 0.06 * state.press.value(now));
         let radius = self.size * 0.28;
@@ -270,7 +367,7 @@ where
 impl<'a, Message, Renderer> From<Check<'a, Message>> for Element<'a, Message, Theme, Renderer>
 where
     Message: 'a,
-    Renderer: image::Renderer<Handle = image::Handle> + 'a,
+    Renderer: image::Renderer<Handle = image::Handle> + text::Renderer<Font = Font> + 'a,
 {
     fn from(check: Check<'a, Message>) -> Self {
         Element::new(check)
@@ -296,5 +393,44 @@ mod tests {
         let half = tick(20.0, 2.0, 0.4, Color::WHITE);
         assert_eq!(half.get(29, 14)[3], 0);
         assert!(tick(20.0, 2.0, 1.0, Color::WHITE).get(29, 14)[3] > 200);
+    }
+
+    #[test]
+    fn its_label_answers_and_wraps() {
+        use crate::capture::tests::renderer;
+        use crate::press::tests::{Dyn, down, play, tree, up};
+
+        let r = renderer();
+        let laid = |label: Option<&str>, width: f32| {
+            let mut c = check(false).on_toggle(|on| on);
+            c.label = label.map(str::to_owned);
+            let w: &mut Dyn<'_, bool, iced::Renderer> = &mut c;
+            let mut t = tree(w);
+            let limits = layout::Limits::new(Size::ZERO, Size::new(width, 400.0));
+            let node = w.layout(&mut t, &r, &limits);
+            let inside = Point::new(node.size().width - 4.0, 10.0);
+            let sent = play(
+                w,
+                &mut t,
+                &r,
+                node.size(),
+                &[(down(), inside), (up(), inside)],
+            );
+            (node, sent)
+        };
+        let (alone, _) = laid(None, 600.0);
+        assert_eq!(alone.size(), Size::new(20.0, 20.0));
+
+        let label = "Close the shutters before the night";
+        let (wide, sent) = laid(Some(label), 600.0);
+        assert!(wide.size().width > 100.0);
+        // Pressed on its last letter.
+        assert_eq!(sent, [true]);
+
+        let (narrow, _) = laid(Some(label), 120.0);
+        assert!(narrow.size().width <= 120.0);
+        assert!(narrow.size().height > 1.8 * wide.size().height);
+        // The box stays on the first line.
+        assert_eq!(narrow.children()[0].bounds(), wide.children()[0].bounds());
     }
 }
