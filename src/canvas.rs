@@ -138,28 +138,15 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capture::tests::renderer as software;
+    use crate::capture::tests::{gpu, renderer as software};
     use iced::advanced::Renderer as _;
     use iced::advanced::graphics::geometry::Renderer as _;
-    use iced::futures::executor::block_on;
-    use iced::{Color, Font, Point, Renderer};
+    use iced::{Color, Point, Renderer};
     use std::cell::Cell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     const SIDE: Size = Size::new(8.0, 8.0);
     const RED: Color = Color::from_rgb(1.0, 0.0, 0.0);
-
-    /// The GPU renderer, if this machine has one (a software driver will do).
-    /// `WONDERFUL_GPU=1` makes it mandatory.
-    fn gpu() -> Option<Renderer> {
-        let new = <Renderer as Headless>::new(Font::DEFAULT, 16.0.into(), Some("wgpu"));
-        let found = block_on(new);
-        assert!(
-            found.is_some() || std::env::var_os("WONDERFUL_GPU").is_none(),
-            "no GPU renderer"
-        );
-        found
-    }
 
     /// First pixel of what `make` draws.
     fn pixel(

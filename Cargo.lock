@@ -3845,6 +3845,7 @@ name = "wonderful_iced"
 version = "0.2.1"
 dependencies = [
  "iced",
+ "iced_wgpu",
 ]
 
 [[package]]

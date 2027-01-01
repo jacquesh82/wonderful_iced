@@ -25,11 +25,27 @@ use iced::{Color, Font, Radians, Rectangle, Size, Vector};
 
 use crate::pixels::Pixels;
 
+/// With the `wgpu` feature, the renderer must also take shaders.
+#[cfg(feature = "wgpu")]
+#[doc(hidden)]
+pub use iced_wgpu::primitive::Renderer as Shaders;
+
+#[cfg(not(feature = "wgpu"))]
+#[doc(hidden)]
+pub trait Shaders {}
+
+#[cfg(not(feature = "wgpu"))]
+impl<R> Shaders for R {}
+
 /// A renderer whose content can be captured: `iced::Renderer`, provided the
 /// application keeps iced's `tiny-skia` feature (on by default). Without it,
 /// content is drawn plainly, with no effect.
 pub trait Offscreen:
-    text::Renderer<Font = Font> + renderer::Headless + image::Renderer<Handle = image::Handle> + 'static
+    text::Renderer<Font = Font>
+    + renderer::Headless
+    + image::Renderer<Handle = image::Handle>
+    + Shaders
+    + 'static
 {
 }
 
@@ -37,6 +53,7 @@ impl<R> Offscreen for R where
     R: text::Renderer<Font = Font>
         + renderer::Headless
         + image::Renderer<Handle = image::Handle>
+        + Shaders
         + 'static
 {
 }
@@ -62,6 +79,7 @@ pub fn scale() -> f32 {
 }
 
 /// Content captured from the screen area it covers.
+#[derive(Debug)]
 pub(crate) struct Shot {
     pub area: Rectangle,
     pub scale: f32,
@@ -202,6 +220,20 @@ pub(crate) mod tests {
             Poll::Ready(Some(renderer)) => renderer,
             _ => panic!("no software renderer"),
         }
+    }
+
+    /// The GPU renderer, if this machine has one (a software driver will do).
+    /// `WONDERFUL_GPU=1` makes it mandatory.
+    #[cfg(any(feature = "canvas", feature = "wgpu"))]
+    pub fn gpu() -> Option<iced::Renderer> {
+        let new =
+            <iced::Renderer as renderer::Headless>::new(Font::DEFAULT, 16.0.into(), Some("wgpu"));
+        let found = iced::futures::executor::block_on(new);
+        assert!(
+            found.is_some() || std::env::var_os("WONDERFUL_GPU").is_none(),
+            "no GPU renderer"
+        );
+        found
     }
 
     #[test]

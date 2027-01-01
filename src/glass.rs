@@ -22,7 +22,7 @@
 //! motion elsewhere in the window, or in the pane itself, costs nothing here.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use iced::advanced::image::Handle;
 use iced::advanced::widget::{Operation, Tree, tree};
@@ -34,7 +34,7 @@ use crate::capture::{self, Offscreen, Shot};
 use crate::pixels::Pixels;
 
 /// Room around the pane, for its shadow.
-const SHADOW: f32 = 24.0;
+pub(crate) const SHADOW: f32 = 24.0;
 
 thread_local! {
     /// Areas the panes want to see; those of every window.
@@ -45,7 +45,7 @@ thread_local! {
 }
 
 /// Areas asked for, and what shows there.
-type Shots = Vec<(Rectangle, Rc<Shot>)>;
+type Shots = Vec<(Rectangle, Arc<Shot>)>;
 
 /// An area wanted for as long as this lives.
 struct Request(Rectangle);
@@ -94,12 +94,21 @@ impl<Message, Theme, Renderer> Backdrop<'_, Message, Theme, Renderer> {
 
 /// How the pane bends light. Lengths are in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Optics {
-    radius: f32,
-    blur: f32,
-    bezel: f32,
-    refraction: f32,
-    dispersion: f32,
+pub(crate) struct Optics {
+    pub radius: f32,
+    pub blur: f32,
+    pub bezel: f32,
+    pub refraction: f32,
+    pub dispersion: f32,
+}
+
+impl Optics {
+    /// Half the size of `pane`, then its radius and bezel, within its limits.
+    pub fn shape(&self, pane: Rectangle) -> (Size, f32, f32) {
+        let half = Size::new(pane.width / 2.0, pane.height / 2.0);
+        let radius = self.radius.min(half.width).min(half.height);
+        (half, radius, self.bezel.min(radius.max(4.0)))
+    }
 }
 
 pub struct Glass<'a, Message, Theme, Renderer> {
@@ -186,14 +195,13 @@ fn edge(p: Point, half: Size, radius: f32) -> (f32, Vector) {
     }
 }
 
-/// The pane, with its shadow, over the area of `shot`.
+/// The pane, with its shadow, over the area of `shot`. `gpu.wgsl` does the same
+/// on the graphics card.
 fn refract(shot: &Shot, pane: Rectangle, optics: &Optics, tint: Color) -> Pixels {
     /// Light comes from the top left.
     const LIGHT: Vector = Vector::new(-0.5, -0.866);
 
-    let half = Size::new(pane.width / 2.0, pane.height / 2.0);
-    let radius = optics.radius.min(half.width).min(half.height);
-    let bezel = optics.bezel.min(radius.max(4.0));
+    let (half, radius, bezel) = optics.shape(pane);
     let center = pane.center() - shot.area.position();
     let blurred;
     let behind = if optics.blur < 0.05 {
@@ -457,7 +465,7 @@ where
             .into_iter()
             .filter_map(|area| {
                 if let Some((_, shot)) = kept.iter().find(|(seen, _)| *seen == area) {
-                    return Some((area, Rc::clone(shot)));
+                    return Some((area, Arc::clone(shot)));
                 }
                 let shot = capture::capture(renderer, area, |renderer| {
                     renderer.fill_quad(
@@ -470,7 +478,7 @@ where
                     // Content clips itself to what it is told is visible.
                     draw(renderer, &area.expand(8.0));
                 })?;
-                Some((area, Rc::new(shot)))
+                Some((area, Arc::new(shot)))
             })
             .collect();
         state.stale.set(false);
@@ -484,10 +492,12 @@ struct State {
     request: Option<Request>,
     /// The last pane drawn, and what it was made from.
     image: RefCell<Option<Drawn>>,
+    #[cfg(feature = "wgpu")]
+    key: crate::gpu::Key,
 }
 
 struct Drawn {
-    behind: Rc<Shot>,
+    behind: Arc<Shot>,
     pane: Rectangle,
     optics: Optics,
     tint: Color,
@@ -633,28 +643,50 @@ where
             let at = behind.iter().position(|(seen, _)| *seen == area)?;
             Some(behind.swap_remove(at).1)
         });
-        if let Some(shot) = shot {
+        #[cfg(feature = "wgpu")]
+        let drawn = shot.as_ref().is_some_and(|shot| {
+            // A capture of this pane, in a fade, is made by the software
+            // renderer even in a window drawn by the graphics card.
+            let gpu = renderer.name() == "wgpu";
+            if gpu {
+                let pane = crate::gpu::Pane {
+                    key: Arc::clone(&state.key),
+                    shot: Arc::clone(shot),
+                    bounds,
+                    optics: self.optics,
+                    tint,
+                };
+                renderer.with_layer(*viewport, |renderer| {
+                    renderer.draw_primitive(shot.area, pane);
+                });
+            }
+            gpu
+        });
+        #[cfg(not(feature = "wgpu"))]
+        let drawn = false;
+
+        if let Some(shot) = shot.as_ref().filter(|_| !drawn) {
             let mut image = state.image.borrow_mut();
             let same = image.as_ref().is_some_and(|drawn| {
                 drawn.pane == bounds
                     && drawn.optics == self.optics
                     && drawn.tint == tint
-                    && (Rc::ptr_eq(&drawn.behind, &shot) || drawn.behind.pixels == shot.pixels)
+                    && (Arc::ptr_eq(&drawn.behind, shot) || drawn.behind.pixels == shot.pixels)
             });
             if !same {
                 *image = Some(Drawn {
                     pane: bounds,
                     optics: self.optics,
                     tint,
-                    handle: refract(&shot, bounds, &self.optics, tint).into_handle(),
-                    behind: Rc::clone(&shot),
+                    handle: refract(shot, bounds, &self.optics, tint).into_handle(),
+                    behind: Arc::clone(shot),
                 });
             }
             if let Some(drawn) = &*image {
                 let handle = drawn.handle.clone();
                 capture::show(renderer, handle, shot.area, *viewport, 1.0);
             }
-        } else {
+        } else if !drawn {
             // No backdrop, or no software renderer: a plain translucent pane.
             renderer.fill_quad(
                 renderer::Quad {
@@ -839,12 +871,12 @@ mod tests {
             );
         }
 
-        fn frame(&mut self, now: Instant) -> Rc<Shot> {
+        fn frame(&mut self, now: Instant) -> Arc<Shot> {
             self.send(Event::Window(window::Event::RedrawRequested(now)));
             self.draw(&Theme::Dark)
         }
 
-        fn draw(&mut self, theme: &Theme) -> Rc<Shot> {
+        fn draw(&mut self, theme: &Theme) -> Arc<Shot> {
             self.page.as_widget().draw(
                 &self.tree,
                 &mut self.renderer,
@@ -854,7 +886,7 @@ mod tests {
                 mouse::Cursor::Unavailable,
                 &Rectangle::with_size(Size::INFINITE),
             );
-            BEHIND.with_borrow(|behind| Rc::clone(&behind[0].1))
+            BEHIND.with_borrow(|behind| Arc::clone(&behind[0].1))
         }
     }
 
@@ -863,7 +895,7 @@ mod tests {
         let mut w = Window::new(crate::switch(false).on_toggle(|on| on));
         let first = w.frame(Instant::now());
         for _ in 0..3 {
-            assert!(Rc::ptr_eq(&first, &w.frame(Instant::now())));
+            assert!(Arc::ptr_eq(&first, &w.frame(Instant::now())));
         }
     }
 
@@ -871,8 +903,8 @@ mod tests {
     fn a_page_that_may_have_changed_is_captured_again() {
         let mut w = Window::new(crate::switch(false).on_toggle(|on| on));
         let mut last = w.frame(Instant::now());
-        let mut changed = |what: &str, shot: Rc<Shot>| {
-            assert!(!Rc::ptr_eq(&last, &shot), "{what}");
+        let mut changed = |what: &str, shot: Arc<Shot>| {
+            assert!(!Arc::ptr_eq(&last, &shot), "{what}");
             last = shot;
         };
         w.send(Event::Mouse(mouse::Event::CursorLeft));
@@ -902,7 +934,100 @@ mod tests {
         let after = |ms| start + Duration::from_millis(ms);
         let moving = w.frame(after(50));
         let end = w.frame(after(3000));
-        assert!(!Rc::ptr_eq(&moving, &end));
-        assert!(Rc::ptr_eq(&end, &w.frame(after(3016))));
+        assert!(!Arc::ptr_eq(&moving, &end));
+        assert!(Arc::ptr_eq(&end, &w.frame(after(3016))));
+    }
+
+    /// Both ways to compute the glass, drawn by the graphics card on `under`.
+    #[cfg(feature = "wgpu")]
+    fn both(
+        gpu: &mut iced::Renderer,
+        (shot, pane): (&Arc<Shot>, Rectangle),
+        optics: Optics,
+        tint: Color,
+        under: Color,
+    ) -> [Vec<u8>; 2] {
+        use iced::advanced::Renderer as _;
+        use iced::advanced::renderer::Headless as _;
+        use iced_wgpu::primitive::Renderer as _;
+
+        let image = refract(shot, pane, &optics, tint).into_handle();
+        let size = Size::new(400, 300);
+        let window = Rectangle::with_size(Size::new(200.0, 150.0));
+        [false, true].map(|shader| {
+            gpu.reset(window);
+            if shader {
+                let pane = crate::gpu::Pane {
+                    key: crate::gpu::Key::default(),
+                    shot: Arc::clone(shot),
+                    bounds: pane,
+                    optics,
+                    tint,
+                };
+                gpu.with_layer(window, |gpu| gpu.draw_primitive(shot.area, pane));
+            } else {
+                capture::show(gpu, image.clone(), shot.area, window, 1.0);
+            }
+            gpu.screenshot(size, 2.0, under)
+        })
+    }
+
+    #[cfg(feature = "wgpu")]
+    #[test]
+    fn the_graphics_card_draws_the_same_glass() {
+        let Some(mut gpu) = crate::capture::tests::gpu() else {
+            return;
+        };
+        let (shot, pane) = stripes();
+        let shot = Arc::new(shot);
+        // Blurs computed at full size, at half, and at a quarter of it.
+        for blur in [0.0, 1.0, 3.0, 9.0] {
+            for tint in [Color::TRANSPARENT, Color::from_rgba(0.9, 0.2, 0.1, 0.3)] {
+                let optics = Optics {
+                    blur,
+                    dispersion: 0.12,
+                    ..CLEAR
+                };
+                let [a, b] = both(&mut gpu, (&shot, pane), optics, tint, Color::WHITE);
+                let gaps: Vec<u32> = a
+                    .iter()
+                    .zip(&b)
+                    .map(|(a, b)| a.abs_diff(*b).into())
+                    .collect();
+                let mean = gaps.iter().sum::<u32>() as f32 / gaps.len() as f32;
+                let worst = gaps.iter().max().copied().unwrap_or_default();
+                // The refraction is the same; the blurs differ a little, three
+                // boxes in a row on one side and a Gaussian on the other.
+                let most = if blur == 0.0 { 1 } else { 8 };
+                assert!(mean < 1.0 && worst <= most, "blur {blur}: {mean} {worst}");
+            }
+        }
+    }
+
+    #[cfg(feature = "wgpu")]
+    #[test]
+    fn a_pane_partly_outside_the_window_is_drawn() {
+        let Some(mut gpu) = crate::capture::tests::gpu() else {
+            return;
+        };
+        let (shot, _) = stripes();
+        let shot = Arc::new(Shot {
+            area: Rectangle {
+                x: -60.0,
+                y: 90.0,
+                ..shot.area
+            },
+            ..shot
+        });
+        let pane = shot.area.shrink(SHADOW);
+        let [a, b] = both(
+            &mut gpu,
+            (&shot, pane),
+            CLEAR,
+            Color::TRANSPARENT,
+            Color::WHITE,
+        );
+        assert!(a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 14));
+        assert!(b.iter().any(|v| *v < 255));
     }
 }
