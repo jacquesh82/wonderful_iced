@@ -44,7 +44,8 @@ iced's `wgpu` renderer, which is its default.
 | `slider` | Swells when held, and gives a little when pulled past its ends. |
 | `progress` | A bar or a ring; `None` when the time left is unknown. |
 
-They act on release, so leaving first cancels, and work from the keyboard.
+They light up under the pointer. They act on release, so leaving first cancels,
+and work from the keyboard: Space, Enter, the arrows, Home and End.
 
 ## Over the page
 
@@ -78,7 +79,7 @@ wonderful_iced = { version = "0.5", features = ["wgpu"] }
 ```
 
 Or from this repository, with
-`git = "https://github.com/jacquesh82/wonderful_iced", tag = "v0.5.0"` in place
+`git = "https://github.com/jacquesh82/wonderful_iced", tag = "v0.5.1"` in place
 of the version. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Use

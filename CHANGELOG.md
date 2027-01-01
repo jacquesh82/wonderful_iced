@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 — 2027-01-01
+
+### Added
+
+- `switch`, `check`, `slider` and `segmented` light up under the pointer.
+- `slider` and `segmented`: Home and End go to the first and last value.
+
 ## 0.5.0 — 2027-01-01
 
 ### Added

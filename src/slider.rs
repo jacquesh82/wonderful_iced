@@ -12,7 +12,7 @@ use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Shadow, Size
 use crate::catalog::{Catalog, StyleFn};
 use crate::mix;
 use crate::motion::{self, Pace, Spring};
-use crate::press::Press;
+use crate::press::{Go, Press};
 
 /// The knob follows the finger closely, and glides to a value set elsewhere.
 const FOLLOW: Pace = Pace::new(60, 0.0);
@@ -251,10 +251,13 @@ where
                 }
             }
 
-            let arrows = state.press.arrows(event, shell);
-            if arrows != 0 {
+            if let Some(go) = state.press.travel(event, shell) {
                 let step = self.step.unwrap_or(self.span() / 20.0);
-                let value = self.round(self.value + step * arrows as f32);
+                let value = match go {
+                    Go::Step(n) => self.round(self.value + step * f32::from(n)),
+                    Go::First => self.at(0.0),
+                    Go::Last => self.at(1.0),
+                };
                 if value != self.value {
                     self.value = value;
                     shell.publish(f(value));
@@ -345,6 +348,11 @@ where
             center - Vector::new(radius, radius),
             Size::new(2.0 * radius, 2.0 * radius),
         );
+        let hover = state.press.hover(now);
+        if hover > 0.0 {
+            let veil = style.fill.scale_alpha(0.25 * hover);
+            pill(knob.expand(5.0 * hover), none.0, none.1, veil);
+        }
         if state.press.focused() {
             let ring = Border::default().width(2.0).color(style.focus);
             pill(knob.expand(3.0), ring, none.1, Color::TRANSPARENT);
@@ -421,6 +429,15 @@ mod tests {
         let sent = play(w, &mut t, &(), SIZE, &[right(), right(), right()]);
         // The end stops it.
         assert_eq!(sent, [0.75, 1.0]);
+        let press = |named| (key(named), at(0.0));
+        let sent = play(
+            w,
+            &mut t,
+            &(),
+            SIZE,
+            &[press(Named::Home), press(Named::Home), press(Named::End)],
+        );
+        assert_eq!(sent, [0.0, 1.0]);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use iced::{
 use crate::catalog::{Catalog, StyleFn};
 use crate::mix;
 use crate::motion::{self, Pace, Spring};
-use crate::press::{By, Press};
+use crate::press::{By, Go, Press};
 
 /// The edge that leads goes first, the other one catches up.
 const LEAD: Pace = Pace::new(170, 0.0);
@@ -126,6 +126,8 @@ struct State {
     left: Spring,
     right: Spring,
     press: Press,
+    /// The option under the pointer, or the last one that was.
+    over: Spring,
     /// Where each option starts, and where the last one ends.
     stops: Vec<f32>,
 }
@@ -176,6 +178,7 @@ where
             left: Spring::rest(self.selected as f32),
             right: Spring::rest(self.selected as f32 + 1.0),
             press: Press::new(),
+            over: Spring::rest(0.0),
             stops: Vec::new(),
         })
     }
@@ -276,13 +279,24 @@ where
             .position_over(bounds)
             .and_then(|p| state.option_at(p.x - bounds.x));
         if let Some(f) = &self.on_select {
+            let was = state.press.hovered();
             let by = state.press.update(event, under.is_some(), true, now, shell);
-            let chosen = match (by, state.press.arrows(event, shell)) {
+            if let Some(n) = under.filter(|_| state.press.hovered()) {
+                // The veil follows the pointer, but does not come from afar.
+                if !was {
+                    state.over = Spring::rest(n as f32);
+                } else if state.over.target() != n as f32 {
+                    state.over.retarget(n as f32, FOLLOW.effective(), now);
+                }
+            }
+            let chosen = match (by, state.press.travel(event, shell)) {
                 (Some(By::Pointer), _) => under,
-                (_, 0) => None,
-                (_, step) => self
+                (_, None) => None,
+                (_, Some(Go::First)) => (!self.labels.is_empty()).then_some(0),
+                (_, Some(Go::Last)) => self.labels.len().checked_sub(1),
+                (_, Some(Go::Step(step))) => self
                     .selected
-                    .checked_add_signed(step as isize)
+                    .checked_add_signed(step.into())
                     .filter(|n| *n < self.labels.len()),
             };
             if let Some(n) = chosen
@@ -291,7 +305,10 @@ where
                 shell.publish(f(n));
             }
         }
-        let moving = !state.left.done(now) || !state.right.done(now) || state.press.moving(now);
+        let moving = !state.left.done(now)
+            || !state.right.done(now)
+            || !state.over.done(now)
+            || state.press.moving(now);
         motion::next_frame(shell, moving, layout.bounds(), viewport);
     }
 
@@ -346,6 +363,20 @@ where
             );
         }
         fill(bounds, Border::default(), style.track);
+
+        let hover = state.press.hover(now);
+        if hover > 0.0 {
+            let at = state.over.value(now);
+            let (left, right) = (state.x(at), state.x(at + 1.0));
+            let veil = Rectangle {
+                x: bounds.x + left,
+                y: bounds.y + PAD,
+                width: right - left,
+                height: bounds.height - 2.0 * PAD,
+            };
+            let color = style.text.scale_alpha(0.1 * hover);
+            fill(veil, Border::default(), color);
+        }
 
         let (left, right) = (state.left.value(now), state.right.value(now));
         let give = 1.5 * state.press.value(now);
@@ -405,7 +436,7 @@ where
 mod tests {
     use super::*;
     use crate::capture::tests::renderer;
-    use crate::press::tests::{Dyn, down, key, play, tree, up};
+    use crate::press::tests::{Dyn, down, key, moved, play, tree, up};
     use iced::advanced::widget::operation::Focusable;
     use iced::keyboard::key::Named;
 
@@ -436,6 +467,32 @@ mod tests {
         t.state.downcast_mut::<State>().press.focus();
         assert_eq!(send(&mut t, &[(key(Named::ArrowLeft), third)]), [0]);
         assert_eq!(send(&mut t, &[(key(Named::ArrowRight), third)]), [2]);
+        assert_eq!(send(&mut t, &[(key(Named::Home), third)]), [0]);
+        assert_eq!(send(&mut t, &[(key(Named::End), third)]), [2]);
+    }
+
+    #[test]
+    fn the_veil_follows_the_pointer_from_where_it_enters() {
+        let r = renderer();
+        let mut s = segmented(["One", "Two", "Three"], 1)
+            .width(306)
+            .on_select(|n| n);
+        let w: &mut Dyn<'_, usize, iced::Renderer> = &mut s;
+        let (mut t, size) = laid(w, &r);
+        let mut to = |t: &mut Tree, x: f32| {
+            let p = Point::new(x, 15.0);
+            play(w, t, &r, size, &[(moved(p), p)]);
+            let state = t.state.downcast_ref::<State>();
+            let over = (state.over.value(Instant::now()), state.over.target());
+            (state.press.hovered(), over)
+        };
+        // At once on the third option, then towards the first.
+        assert_eq!(to(&mut t, 280.0), (true, (2.0, 2.0)));
+        let (lit, (at, target)) = to(&mut t, 20.0);
+        assert!(lit && at > 1.0 && target == 0.0, "{at} {target}");
+        // Out, it fades where it is.
+        assert!(!to(&mut t, 900.0).0);
+        assert_eq!(t.state.downcast_ref::<State>().over.target(), 0.0);
     }
 
     #[test]
