@@ -5,8 +5,7 @@
 ![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-dea584)
 
 **Animated widgets for [iced](https://iced.rs): liquid glass, blocks that fade
-and blur as one, rolling numbers and springy controls. No shader, no fork of
-iced.**
+and blur as one, rolling numbers and springy controls. No fork of iced.**
 
 ![A round lens glides over colorful cards and bends their text and edges, while the page scrolls under a glass bar](assets/glass.gif)
 
@@ -21,13 +20,17 @@ renderer draw the content off screen, works on the pixels, and hands iced an
 ordinary image. It looks the same on the GPU (wgpu) and in software
 (tiny-skia).
 
+With the `wgpu` feature, the blur and the refraction of the glass are left to
+the graphics card, in windows it draws. Turn it on if your application uses
+iced's `wgpu` renderer, which is its default.
+
 ![Placeholders give way to rows that come in one after the other out of a blur, amounts are blurred, and a banner fades away as one block](assets/layers.gif)
 
 | Widget | What it does |
 |---|---|
 | `backdrop` + `glass` | A pane that blurs what is behind it and bends it at the edge, with a shadow and a rim of light. The page may scroll underneath. |
 | `appear` | Content comes in out of a blur. Give each row a longer delay for a cascade. |
-| `layer` | A whole block with an opacity, a blur, a scale and an offset. Change a value and it is animated. |
+| `layer` | A whole block with an opacity, a blur, a scale and an offset. Change a value and it is animated; `on_end` tells when a block that fades away can be removed. |
 
 ## Controls
 
@@ -36,7 +39,7 @@ ordinary image. It looks the same on the GPU (wgpu) and in software
 | Widget | What it does |
 |---|---|
 | `switch` | The knob slides on a spring and stretches while pressed. |
-| `check` | The tick draws itself. |
+| `check` | The tick draws itself. Its label answers too. |
 | `segmented` | The pill slides from one option to the next, stretching like a drop. |
 | `slider` | Swells when held, and gives a little when pulled past its ends. |
 | `progress` | A bar or a ring; `None` when the time left is unknown. |
@@ -56,13 +59,15 @@ They act on release, so leaving first cancels, and work from the keyboard.
 
 ## Install
 
-The crate is not on crates.io yet. Pin it to a commit:
-
 ```toml
 [dependencies]
 iced = "0.14"
-wonderful_iced = { git = "https://github.com/jacquesh82/wonderful_iced", rev = "…" }
+wonderful_iced = { version = "0.3", features = ["wgpu"] }
 ```
+
+Or from this repository, with
+`git = "https://github.com/jacquesh82/wonderful_iced", tag = "v0.3.0"` in place
+of the version. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Use
 
@@ -133,7 +138,9 @@ the others a `.color(…)`, and glass a `.tint(…)`.
 - **Cost.** Glass is computed on the processor each time what is behind it
   changes, and kept otherwise, even while the pane itself or the rest of the
   window is animated: about 3 ms for a 350 × 50 bar on a HiDPI screen, 8 ms for a
-  900 × 64 one, on a desktop machine in release mode. Prefer bars and cards to
+  900 × 64 one, on a desktop machine in release mode. The `wgpu` feature makes
+  this about three times cheaper; what remains is the capture of the page, which
+  iced only allows on the processor. Prefer bars and cards to
   full-window panes, and try it with `--release`: debug builds are much slower.
 - **Glass in a `scrollable`** is not supported; the page behind it may scroll.
 - **Screen readers.** iced 0.14 has no accessibility tree. Texts and focus are

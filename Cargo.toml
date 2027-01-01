@@ -1,6 +1,6 @@
 [package]
 name = "wonderful_iced"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
@@ -9,7 +9,7 @@ repository = "https://github.com/jacquesh82/wonderful_iced"
 readme = "README.md"
 keywords = ["iced", "gui", "widget", "animation", "spring"]
 categories = ["gui"]
-exclude = ["assets", "scripts"]
+exclude = ["assets", "scripts", ".github", ".gitignore", "CLAUDE.md"]
 
 [dependencies]
 iced = { version = "0.14", default-features = false, features = ["advanced", "image-without-codecs"] }

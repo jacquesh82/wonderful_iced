@@ -23,6 +23,9 @@
 //! - [`appear()`] and [`layer()`]: a whole block that fades, blurs and grows;
 //! - [`backdrop()`] and [`glass()`]: a pane that bends what is behind it.
 //!
+//! With the `wgpu` feature, the graphics card computes the glass in the windows
+//! it draws.
+//!
 //! [`motion`] holds the spring behind them, and reduced motion.
 //!
 //! See them all: `cargo run --release --example demo`.
