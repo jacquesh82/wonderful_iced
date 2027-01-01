@@ -7,8 +7,10 @@ use std::time::Instant;
 
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
-use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Theme, window};
+use iced::theme::palette::Extended;
+use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, window};
 
+use crate::catalog::{Catalog, StyleFn};
 use crate::mix;
 use crate::motion::{self, Pace, Spring};
 use crate::press::Press;
@@ -34,40 +36,55 @@ impl Style {
     /// Colors taken from the iced theme palette. When off, the track sits
     /// between background and text, so the knob shows in light and dark alike
     /// (3:1, the WCAG threshold for a control).
-    pub fn from_theme(theme: &Theme) -> Self {
-        let p = theme.extended_palette();
+    pub fn from_theme(theme: &iced::Theme) -> Self {
+        Self::from_palette(theme.extended_palette())
+    }
+
+    /// The same, for any theme with such a palette.
+    pub fn from_palette(p: &Extended) -> Self {
         let base = p.background.base;
+        let (near, knob_off) = if p.is_dark {
+            (base.color, base.text)
+        } else {
+            (base.text, base.color)
+        };
+        // Soft colors ask for a track further from the knob.
+        let middle = mix(base.color, base.text, 0.45);
+        let track_off = (0..=10)
+            .map(|n| mix(middle, near, n as f32 / 10.0))
+            .find(|track| track.relative_contrast(knob_off) >= 3.0)
+            .unwrap_or(near);
         Self {
-            track_off: mix(base.color, base.text, 0.45),
+            track_off,
             track_on: p.primary.base.color,
-            knob_off: if p.is_dark { base.text } else { base.color },
+            knob_off,
             knob_on: p.primary.base.text,
             focus: p.primary.base.color,
         }
     }
 }
 
-pub struct Switch<'a, Message> {
+pub struct Switch<'a, Message, Theme = iced::Theme> {
     on: bool,
     on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
     height: f32,
     id: Option<Id>,
-    style: Box<dyn Fn(&Theme) -> Style + 'a>,
+    style: Option<StyleFn<'a, Theme, Style>>,
 }
 
 /// A switch in the `on` state; disabled until [`Switch::on_toggle`] is
 /// given.
-pub fn switch<'a, Message>(on: bool) -> Switch<'a, Message> {
+pub fn switch<'a, Message, Theme>(on: bool) -> Switch<'a, Message, Theme> {
     Switch {
         on,
         on_toggle: None,
         height: 22.0,
         id: None,
-        style: Box::new(Style::from_theme),
+        style: None,
     }
 }
 
-impl<'a, Message> Switch<'a, Message> {
+impl<'a, Message, Theme> Switch<'a, Message, Theme> {
     pub fn on_toggle(mut self, f: impl Fn(bool) -> Message + 'a) -> Self {
         self.on_toggle = Some(Box::new(f));
         self
@@ -84,7 +101,7 @@ impl<'a, Message> Switch<'a, Message> {
     }
 
     pub fn style(mut self, style: impl Fn(&Theme) -> Style + 'a) -> Self {
-        self.style = Box::new(style);
+        self.style = Some(Box::new(style));
         self
     }
 
@@ -111,8 +128,9 @@ fn place(on: bool) -> f32 {
     if on { 1.0 } else { 0.0 }
 }
 
-impl<Message, Renderer> Widget<Message, Theme, Renderer> for Switch<'_, Message>
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Switch<'_, Message, Theme>
 where
+    Theme: Catalog,
     Renderer: iced::advanced::Renderer,
 {
     fn tag(&self) -> tree::Tag {
@@ -224,7 +242,10 @@ where
         let state = tree.state.downcast_ref::<State>();
         let now = Instant::now();
         let slide = state.slide.value(now);
-        let style = (self.style)(theme);
+        let style = self
+            .style
+            .as_ref()
+            .map_or_else(|| theme.switch(), |style| style(theme));
         let alpha = if self.on_toggle.is_some() { 1.0 } else { 0.45 };
         let track = layout.bounds();
         let mut pill = |bounds: Rectangle, border: Border, color: Color| {
@@ -258,12 +279,14 @@ where
     }
 }
 
-impl<'a, Message, Renderer> From<Switch<'a, Message>> for Element<'a, Message, Theme, Renderer>
+impl<'a, Message, Theme, Renderer> From<Switch<'a, Message, Theme>>
+    for Element<'a, Message, Theme, Renderer>
 where
     Message: 'a,
+    Theme: Catalog + 'a,
     Renderer: iced::advanced::Renderer + 'a,
 {
-    fn from(switch: Switch<'a, Message>) -> Self {
+    fn from(switch: Switch<'a, Message, Theme>) -> Self {
         Element::new(switch)
     }
 }
@@ -284,19 +307,19 @@ mod tests {
         let mut s = switch(false).on_toggle(|on| on);
         let w: &mut Dyn<'_, bool, ()> = &mut s;
         let mut t = tree(w);
-        assert_eq!(play(w, &mut t, &(), SIZE, &[(down(), IN)]), []);
+        assert!(play(w, &mut t, &(), SIZE, &[(down(), IN)]).is_empty());
         assert_eq!(play(w, &mut t, &(), SIZE, &[(up(), IN)]), [true]);
-        assert_eq!(play(w, &mut t, &(), SIZE, &[(down(), IN), (up(), OUT)]), []);
+        assert!(play(w, &mut t, &(), SIZE, &[(down(), IN), (up(), OUT)]).is_empty());
         // A release without a press here toggles nothing.
-        assert_eq!(play(w, &mut t, &(), SIZE, &[(down(), OUT), (up(), IN)]), []);
+        assert!(play(w, &mut t, &(), SIZE, &[(down(), OUT), (up(), IN)]).is_empty());
     }
 
     #[test]
     fn disabled_it_does_not_answer() {
-        let mut s = switch::<bool>(false);
+        let mut s = switch::<bool, iced::Theme>(false);
         let w: &mut Dyn<'_, bool, ()> = &mut s;
         let mut t = tree(w);
-        assert_eq!(play(w, &mut t, &(), SIZE, &[(down(), IN), (up(), IN)]), []);
+        assert!(play(w, &mut t, &(), SIZE, &[(down(), IN), (up(), IN)]).is_empty());
     }
 
     #[test]
@@ -304,7 +327,7 @@ mod tests {
         let mut s = switch(true).on_toggle(|on| on);
         let w: &mut Dyn<'_, bool, ()> = &mut s;
         let mut t = tree(w);
-        assert_eq!(play(w, &mut t, &(), SIZE, &[(key(Named::Space), OUT)]), []);
+        assert!(play(w, &mut t, &(), SIZE, &[(key(Named::Space), OUT)]).is_empty());
         t.state.downcast_mut::<State>().press.focus();
         assert_eq!(
             play(w, &mut t, &(), SIZE, &[(key(Named::Space), OUT)]),
@@ -314,7 +337,7 @@ mod tests {
 
     #[test]
     fn the_knob_shows_on_its_track() {
-        for theme in [Theme::Light, Theme::Dark] {
+        for theme in [iced::Theme::Light, iced::Theme::Dark] {
             let s = Style::from_theme(&theme);
             for (state, a, b) in [
                 ("off", s.track_off, s.knob_off),
@@ -328,7 +351,7 @@ mod tests {
 
     #[test]
     fn the_knob_stays_within_the_track() {
-        let s = switch::<bool>(true);
+        let s = switch::<bool, iced::Theme>(true);
         let track = Rectangle::new(Point::new(5.0, 5.0), Size::new(38.5, 22.0));
         for slide in [-0.3, 0.0, 0.5, 1.0, 1.3] {
             for press in [0.0, 1.0] {

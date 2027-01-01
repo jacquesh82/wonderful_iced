@@ -5,11 +5,13 @@ use std::time::Instant;
 use iced::advanced::text::{self, Paragraph as _};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, image, layout, mouse, renderer};
+use iced::theme::palette::Extended;
 use iced::{
-    Border, Color, Element, Event, Font, Length, Point, Rectangle, Size, Theme, alignment, window,
+    Border, Color, Element, Event, Font, Length, Point, Rectangle, Size, alignment, window,
 };
 
 use crate::capture::{self, Kept};
+use crate::catalog::{Catalog, StyleFn};
 use crate::mix;
 use crate::motion::{self, Pace, Spring};
 use crate::pixels::{self, Pixels};
@@ -28,8 +30,12 @@ pub struct Style {
 }
 
 impl Style {
-    pub fn from_theme(theme: &Theme) -> Self {
-        let p = theme.extended_palette();
+    pub fn from_theme(theme: &iced::Theme) -> Self {
+        Self::from_palette(theme.extended_palette())
+    }
+
+    /// The same, for any theme with such a palette.
+    pub fn from_palette(p: &Extended) -> Self {
         let base = p.background.base;
         Self {
             border: mix(base.color, base.text, 0.5),
@@ -39,7 +45,7 @@ impl Style {
     }
 }
 
-pub struct Check<'a, Message> {
+pub struct Check<'a, Message, Theme = iced::Theme> {
     on: bool,
     on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
     size: f32,
@@ -47,11 +53,11 @@ pub struct Check<'a, Message> {
     text_size: Option<iced::Pixels>,
     font: Option<Font>,
     id: Option<Id>,
-    style: Box<dyn Fn(&Theme) -> Style + 'a>,
+    style: Option<StyleFn<'a, Theme, Style>>,
 }
 
 /// A checkbox in the `on` state; disabled until [`Check::on_toggle`] is given.
-pub fn check<'a, Message>(on: bool) -> Check<'a, Message> {
+pub fn check<'a, Message, Theme>(on: bool) -> Check<'a, Message, Theme> {
     Check {
         on,
         on_toggle: None,
@@ -60,11 +66,11 @@ pub fn check<'a, Message>(on: bool) -> Check<'a, Message> {
         text_size: None,
         font: None,
         id: None,
-        style: Box::new(Style::from_theme),
+        style: None,
     }
 }
 
-impl<'a, Message> Check<'a, Message> {
+impl<'a, Message, Theme> Check<'a, Message, Theme> {
     pub fn on_toggle(mut self, f: impl Fn(bool) -> Message + 'a) -> Self {
         self.on_toggle = Some(Box::new(f));
         self
@@ -101,7 +107,7 @@ impl<'a, Message> Check<'a, Message> {
     }
 
     pub fn style(mut self, style: impl Fn(&Theme) -> Style + 'a) -> Self {
-        self.style = Box::new(style);
+        self.style = Some(Box::new(style));
         self
     }
 }
@@ -155,8 +161,9 @@ fn tick(side: f32, scale: f32, progress: f32, color: Color) -> Pixels {
     })
 }
 
-impl<Message, Renderer> Widget<Message, Theme, Renderer> for Check<'_, Message>
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Check<'_, Message, Theme>
 where
+    Theme: Catalog,
     Renderer: image::Renderer<Handle = image::Handle> + text::Renderer<Font = Font>,
 {
     fn tag(&self) -> tree::Tag {
@@ -302,7 +309,10 @@ where
         let state = tree.state.downcast_ref::<State>();
         let now = Instant::now();
         let drawn = state.drawn.value(now).clamp(0.0, 1.0);
-        let style = (self.style)(theme);
+        let style = self
+            .style
+            .as_ref()
+            .map_or_else(|| theme.check(), |style| style(theme));
         let alpha = if self.on_toggle.is_some() { 1.0 } else { 0.45 };
         let mut parts = layout.children();
         let Some(bounds) = parts.next().map(|square| square.bounds()) else {
@@ -364,12 +374,14 @@ where
     }
 }
 
-impl<'a, Message, Renderer> From<Check<'a, Message>> for Element<'a, Message, Theme, Renderer>
+impl<'a, Message, Theme, Renderer> From<Check<'a, Message, Theme>>
+    for Element<'a, Message, Theme, Renderer>
 where
     Message: 'a,
+    Theme: Catalog + 'a,
     Renderer: image::Renderer<Handle = image::Handle> + text::Renderer<Font = Font> + 'a,
 {
-    fn from(check: Check<'a, Message>) -> Self {
+    fn from(check: Check<'a, Message, Theme>) -> Self {
         Element::new(check)
     }
 }
