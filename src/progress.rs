@@ -182,13 +182,11 @@ where
         viewport: &Rectangle,
     ) {
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
-            let turning = self.value.is_none()
-                && !motion::reduced()
-                // Out of sight, it asks for nothing.
-                && layout.bounds().intersects(viewport);
-            if !tree.state.downcast_ref::<State>().value.done(*now) {
-                shell.request_redraw();
-            } else if turning {
+            let bounds = layout.bounds();
+            let turning = self.value.is_none() && !motion::reduced() && bounds.intersects(viewport);
+            let easing = !tree.state.downcast_ref::<State>().value.done(*now);
+            motion::next_frame(shell, easing, bounds, viewport);
+            if turning {
                 shell.request_redraw_at(*now + motion::AMBIENT);
             }
         }

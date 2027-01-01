@@ -11,7 +11,7 @@ use iced::{
 };
 
 use crate::mix;
-use crate::motion::{Pace, Spring};
+use crate::motion::{self, Pace, Spring};
 use crate::press::{By, Press};
 
 /// The edge that leads goes first, the other one catches up.
@@ -258,7 +258,7 @@ where
         _renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
         let now = match event {
@@ -285,9 +285,8 @@ where
                 shell.publish(f(n));
             }
         }
-        if !state.left.done(now) || !state.right.done(now) || state.press.moving(now) {
-            shell.request_redraw();
-        }
+        let moving = !state.left.done(now) || !state.right.done(now) || state.press.moving(now);
+        motion::next_frame(shell, moving, layout.bounds(), viewport);
     }
 
     fn mouse_interaction(

@@ -15,7 +15,7 @@ use iced::{
     Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Size, alignment, window,
 };
 
-use crate::motion::{Pace, Spring};
+use crate::motion::{self, Pace, Spring};
 
 const ROLL: Pace = Pace::new(420, 0.0);
 
@@ -226,17 +226,16 @@ where
         &mut self,
         tree: &mut Tree,
         event: &Event,
-        _layout: Layout<'_>,
+        layout: Layout<'_>,
         _cursor: mouse::Cursor,
         _renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
-        if let Event::Window(window::Event::RedrawRequested(now)) = event
-            && tree.state.downcast_ref::<State>().moving(*now)
-        {
-            shell.request_redraw();
+        if let Event::Window(window::Event::RedrawRequested(now)) = event {
+            let moving = tree.state.downcast_ref::<State>().moving(*now);
+            motion::next_frame(shell, moving, layout.bounds(), viewport);
         }
     }
 

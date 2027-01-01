@@ -6,6 +6,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use iced::Rectangle;
+use iced::advanced::Shell;
+
 static REDUCED: AtomicBool = AtomicBool::new(false);
 
 /// Reduced motion, for every widget of the crate: they change state without
@@ -21,6 +24,23 @@ pub fn reduced() -> bool {
 /// Time between two frames of a motion that never ends: smooth, without taking
 /// every frame of a fast screen, or of a screen that sets no limit.
 pub(crate) const AMBIENT: Duration = Duration::from_millis(16);
+
+/// Asks for the next frame of a widget that is `moving`. iced draws the whole
+/// window again for each frame: out of sight, the widget asks for none. Its
+/// springs follow the clock, so it is where it should be when it comes back.
+pub(crate) fn next_frame<Message>(
+    shell: &mut Shell<'_, Message>,
+    moving: bool,
+    bounds: Rectangle,
+    viewport: &Rectangle,
+) {
+    /// Room for what widgets draw past their bounds: focus ring, shadow, pull.
+    const AROUND: f32 = 24.0;
+
+    if moving && bounds.expand(AROUND).intersects(viewport) {
+        shell.request_redraw();
+    }
+}
 
 /// Pace of a spring.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -213,5 +233,25 @@ mod tests {
         s.retarget(1.0, Pace::new(200, 0.3).under(true), now);
         assert!(s.done(now));
         assert_eq!(s.value(now), 1.0);
+    }
+
+    #[test]
+    fn out_of_sight_no_frame_is_asked() {
+        use iced::{Point, Size, window::RedrawRequest};
+
+        let viewport = Rectangle::with_size(Size::new(300.0, 200.0));
+        let asked = |moving, y| {
+            let mut messages: Vec<()> = Vec::new();
+            let mut shell = Shell::new(&mut messages);
+            let bounds = Rectangle::new(Point::new(10.0, y), Size::new(40.0, 20.0));
+            next_frame(&mut shell, moving, bounds, &viewport);
+            shell.redraw_request() == RedrawRequest::NextFrame
+        };
+        assert!(asked(true, 50.0));
+        assert!(!asked(false, 50.0));
+        // Just outside, its focus ring or shadow may still show.
+        assert!(asked(true, 205.0));
+        assert!(!asked(true, 400.0));
+        assert!(!asked(true, -100.0));
     }
 }

@@ -12,7 +12,7 @@ use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, r
 use iced::{Element, Event, Length, Rectangle, Size, Vector, window};
 
 use crate::capture::{self, Offscreen, Shot};
-use crate::motion::{Pace, Spring};
+use crate::motion::{self, Pace, Spring};
 
 const PACE: Pace = Pace::new(320, 0.0);
 
@@ -191,6 +191,18 @@ impl State {
         self.springs.iter().any(|s| !s.done(now))
     }
 
+    /// Everywhere the block may show on its way to its target.
+    fn reach(&self, bounds: Rectangle, now: Instant) -> Rectangle {
+        [self.look(now), self.target()]
+            .into_iter()
+            .fold(bounds, |reach, look| {
+                let size = bounds.size() * look.scale;
+                let corner = bounds.center() - Vector::new(size.width, size.height) * 0.5;
+                let placed = Rectangle::new(corner + look.offset, size);
+                reach.union(&placed.expand(2.5 * look.blur))
+            })
+    }
+
     fn forget(&mut self) {
         *self.shot.get_mut() = None;
         *self.image.get_mut() = None;
@@ -312,16 +324,15 @@ where
                     state.entrance = Entrance::At(*now + self.delay);
                 }
                 if let Entrance::At(start) = state.entrance {
-                    if *now >= start || crate::motion::reduced() {
+                    if *now >= start || motion::reduced() {
                         state.entrance = Entrance::Done;
                         state.aim(self.look, self.pace.effective(), *now);
                     } else {
                         shell.request_redraw_at(start);
                     }
                 }
-                if state.moving(*now) {
-                    shell.request_redraw();
-                }
+                let seen = state.reach(layout.bounds(), *now);
+                motion::next_frame(shell, state.moving(*now), seen, viewport);
             }
             _ => {}
         }
@@ -537,5 +548,33 @@ mod tests {
         let midway = at(230);
         assert!(midway.opacity > 0.1 && midway.opacity < 1.0);
         assert_eq!(at(3000), Look::PLAIN);
+    }
+
+    #[test]
+    fn its_reach_covers_the_whole_way() {
+        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(40.0, 20.0));
+        let now = Instant::now();
+        let reach = |look: Look| {
+            let mut state = State {
+                springs: Look::PLAIN.values().map(Spring::rest),
+                entrance: Entrance::Done,
+                shot: RefCell::new(None),
+                image: RefCell::new(None),
+            };
+            state.aim(look, PACE, now);
+            state.reach(bounds, now)
+        };
+        assert_eq!(reach(Look::PLAIN), bounds);
+        // Coming from, or going to, a place far from its bounds.
+        let far = reach(Look {
+            offset: Vector::new(-300.0, 0.0),
+            ..Look::PLAIN
+        });
+        assert!(far.x <= -199.0 && far.x + far.width >= 140.0, "{far:?}");
+        let large = reach(Look {
+            scale: 3.0,
+            ..Look::PLAIN
+        });
+        assert!(large.width >= 119.0 && large.height >= 59.0, "{large:?}");
     }
 }

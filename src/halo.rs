@@ -9,7 +9,7 @@ use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Vector, border, touch, window};
 
-use crate::motion::{Pace, Spring};
+use crate::motion::{self, Pace, Spring};
 
 /// The veil answers at once, and leaves more slowly.
 const ENTER: Pace = Pace::new(90, 0.0);
@@ -176,9 +176,7 @@ where
         };
         let state = tree.state.downcast_mut::<State>();
         state.aim(if over { 1.0 } else { 0.0 }, press, now);
-        if state.moving(now) {
-            shell.request_redraw();
-        }
+        motion::next_frame(shell, state.moving(now), layout.bounds(), viewport);
     }
 
     fn mouse_interaction(

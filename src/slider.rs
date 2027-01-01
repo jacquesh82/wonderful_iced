@@ -11,7 +11,7 @@ use iced::{
 };
 
 use crate::mix;
-use crate::motion::{Pace, Spring};
+use crate::motion::{self, Pace, Spring};
 use crate::press::Press;
 
 /// The knob follows the finger closely, and glides to a value set elsewhere.
@@ -207,7 +207,7 @@ where
         _renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
         let now = match event {
@@ -256,9 +256,8 @@ where
                 }
             }
         }
-        if !state.share.done(now) || !state.pull.done(now) || state.press.moving(now) {
-            shell.request_redraw();
-        }
+        let moving = !state.share.done(now) || !state.pull.done(now) || state.press.moving(now);
+        motion::next_frame(shell, moving, layout.bounds(), viewport);
     }
 
     fn mouse_interaction(
