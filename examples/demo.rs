@@ -298,19 +298,16 @@ impl Demo {
     fn controls(&self) -> Element<'_, Message> {
         let tasks = ["Water the plants", "Charge the car", "Close the shutters"];
         let tasks = tasks.into_iter().enumerate().map(|(n, task)| {
-            row![
-                check(self.tasks[n])
-                    .size(22.0)
-                    .style(|theme| check::Style {
-                        tick: Color::WHITE,
-                        ..check::Style::from_theme(theme)
-                    })
-                    .on_toggle(move |on| Message::Check(n, on)),
-                text(task).size(15),
-            ]
-            .spacing(12)
-            .align_y(Center)
-            .into()
+            check(self.tasks[n])
+                .size(22.0)
+                .label(task)
+                .text_size(15)
+                .style(|theme| check::Style {
+                    tick: Color::WHITE,
+                    ..check::Style::from_theme(theme)
+                })
+                .on_toggle(move |on| Message::Check(n, on))
+                .into()
         });
         let percent = self.volume * 100.0;
         let volume = card(

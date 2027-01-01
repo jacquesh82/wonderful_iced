@@ -1,7 +1,8 @@
 //! A whole block of content that fades, blurs, grows and moves as one.
 //!
 //! [`appear()`] brings it in; [`layer()`] gives control of each value. A change of
-//! value is animated: set `opacity(0.0)` and the block fades away.
+//! value is animated: set `opacity(0.0)` and the block fades away. It keeps its
+//! place until the application removes it: [`Layer::on_end`] tells when.
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -81,6 +82,7 @@ pub struct Layer<'a, Message, Theme, Renderer> {
     from: Option<Look>,
     pace: Pace,
     delay: Duration,
+    on_end: Option<Box<dyn Fn() -> Message + 'a>>,
 }
 
 /// Content shown as it is, until a value is changed.
@@ -93,6 +95,7 @@ pub fn layer<'a, Message, Theme, Renderer>(
         from: None,
         pace: PACE,
         delay: Duration::ZERO,
+        on_end: None,
     }
 }
 
@@ -106,7 +109,7 @@ pub fn appear<'a, Message, Theme, Renderer>(
     layer(content).from(Look::AWAY).pace(Pace::new(420, 0.0))
 }
 
-impl<Message, Theme, Renderer> Layer<'_, Message, Theme, Renderer> {
+impl<'a, Message, Theme, Renderer> Layer<'a, Message, Theme, Renderer> {
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.look.opacity = opacity.clamp(0.0, 1.0);
         self
@@ -149,6 +152,17 @@ impl<Message, Theme, Renderer> Layer<'_, Message, Theme, Renderer> {
         self.delay = delay;
         self
     }
+
+    /// Sent each time the block comes to rest after a motion, its entrance
+    /// included. Once it has faded away, this is when to remove it from the
+    /// view.
+    pub fn on_end(mut self, message: Message) -> Self
+    where
+        Message: Clone + 'a,
+    {
+        self.on_end = Some(Box::new(move || message.clone()));
+        self
+    }
 }
 
 enum Entrance {
@@ -161,6 +175,8 @@ enum Entrance {
 struct State {
     springs: [Spring; 5],
     entrance: Entrance,
+    /// Moving, or about to: its end is still to be told.
+    under_way: bool,
     shot: RefCell<Option<Shot>>,
     /// The shot at a given blur, as iced draws it.
     image: RefCell<Option<(f32, Handle)>>,
@@ -183,6 +199,7 @@ impl State {
         for (spring, to) in self.springs.iter_mut().zip(look.values()) {
             if spring.target() != to {
                 spring.retarget(to, pace, now);
+                self.under_way = true;
             }
         }
     }
@@ -225,6 +242,7 @@ where
                 Some(_) => Entrance::Ahead,
                 None => Entrance::Done,
             },
+            under_way: false,
             shot: RefCell::new(None),
             image: RefCell::new(None),
         })
@@ -331,8 +349,18 @@ where
                         shell.request_redraw_at(start);
                     }
                 }
+                let moving = state.moving(*now);
+                if let Some(message) = &self.on_end {
+                    // Even out of sight, its end is awaited.
+                    if moving {
+                        shell.request_redraw();
+                    } else if state.under_way {
+                        shell.publish(message());
+                    }
+                }
+                state.under_way &= moving;
                 let seen = state.reach(layout.bounds(), *now);
-                motion::next_frame(shell, state.moving(*now), seen, viewport);
+                motion::next_frame(shell, moving, seen, viewport);
             }
             _ => {}
         }
@@ -558,6 +586,7 @@ mod tests {
             let mut state = State {
                 springs: Look::PLAIN.values().map(Spring::rest),
                 entrance: Entrance::Done,
+                under_way: false,
                 shot: RefCell::new(None),
                 image: RefCell::new(None),
             };
@@ -576,5 +605,40 @@ mod tests {
             ..Look::PLAIN
         });
         assert!(large.width >= 119.0 && large.height >= 59.0, "{large:?}");
+    }
+
+    #[test]
+    fn its_end_is_told_once_even_out_of_sight() {
+        let content = || crate::switch::<bool>(false);
+        let mut shown = layer(content()).on_end(true);
+        let mut t = tree(&shown as &Dyn<'_>);
+        let mut gone = layer(content()).opacity(0.0).on_end(true);
+        let node = layout::Node::new(Size::new(38.5, 22.0));
+        let start = Instant::now();
+        let frame = |w: &mut Dyn<'_>, t: &mut Tree, ms: u64| {
+            let mut messages = Vec::new();
+            let mut shell = Shell::new(&mut messages);
+            w.update(
+                t,
+                &Event::Window(window::Event::RedrawRequested(
+                    start + Duration::from_millis(ms),
+                )),
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &renderer(),
+                &mut clipboard::Null,
+                &mut shell,
+                // Far from the block.
+                &Rectangle::new(Point::new(0.0, 5000.0), Size::new(100.0, 100.0)),
+            );
+            let asked = shell.redraw_request() == window::RedrawRequest::NextFrame;
+            (asked, messages.len())
+        };
+        // At rest, there is nothing to tell.
+        assert_eq!(frame(&mut shown, &mut t, 0), (false, 0));
+        (&gone as &Dyn<'_>).diff(&mut t);
+        assert_eq!(frame(&mut gone, &mut t, 50), (true, 0));
+        assert_eq!(frame(&mut gone, &mut t, 5000), (false, 1));
+        assert_eq!(frame(&mut gone, &mut t, 5016), (false, 0));
     }
 }
