@@ -13,8 +13,12 @@ exclude = ["assets", "scripts"]
 
 [dependencies]
 iced = { version = "0.14", default-features = false, features = ["advanced", "image-without-codecs"] }
+# Names the renderer `iced` already uses: it must stay on the same version.
+iced_wgpu = { version = "0.14", default-features = false, optional = true }
 
 [features]
+# Glass computed by the graphics card, in windows it draws.
+wgpu = ["iced/wgpu-bare", "dep:iced_wgpu"]
 # `canvas::Cache`, for canvases that go through a fade or under glass.
 canvas = ["iced/canvas"]
 # Only to build the crate or its documentation on its own: an application
@@ -22,7 +26,7 @@ canvas = ["iced/canvas"]
 standalone = ["iced/x11", "iced/thread-pool"]
 
 [package.metadata.docs.rs]
-features = ["canvas", "standalone"]
+features = ["canvas", "standalone", "wgpu"]
 
 [dev-dependencies]
 # The demo opens a window; Fira Sans makes it look the same everywhere.

@@ -60,6 +60,16 @@ impl Pixels {
         }
     }
 
+    #[cfg(feature = "wgpu")]
+    pub fn size(&self) -> (u32, u32) {
+        (self.width as u32, self.height as u32)
+    }
+
+    #[cfg(feature = "wgpu")]
+    pub fn bytes(&self) -> &[u8] {
+        self.data.as_flattened()
+    }
+
     pub fn width(&self) -> f32 {
         self.width as f32
     }
@@ -112,7 +122,7 @@ impl Pixels {
         out
     }
 
-    fn reduced(&self, factor: usize) -> Self {
+    pub fn reduced(&self, factor: usize) -> Self {
         if factor == 1 {
             return self.clone();
         }

@@ -33,6 +33,8 @@ pub mod capture;
 pub mod check;
 pub mod collapse;
 pub mod glass;
+#[cfg(feature = "wgpu")]
+mod gpu;
 pub mod halo;
 pub mod layer;
 pub mod motion;
