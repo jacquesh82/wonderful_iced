@@ -74,11 +74,11 @@ Put `modal` and `toasts` at the root of the view.
 ```toml
 [dependencies]
 iced = "0.14"
-wonderful_iced = { version = "0.3", features = ["wgpu"] }
+wonderful_iced = { version = "0.4", features = ["wgpu"] }
 ```
 
 Or from this repository, with
-`git = "https://github.com/jacquesh82/wonderful_iced", tag = "v0.3.0"` in place
+`git = "https://github.com/jacquesh82/wonderful_iced", tag = "v0.4.0"` in place
 of the version. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Use
