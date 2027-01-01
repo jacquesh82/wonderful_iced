@@ -1,6 +1,7 @@
 //! Demo of wonderful_iced, one page per family of widgets.
 //!
-//! `cargo run --release --example demo`, or `-- home|controls|layers|glass` to
+//! `cargo run --release --example demo`, or `-- home|controls|layers|overlays|glass`
+//! to
 //! start on a page; `scripts/demo-gif.sh` records each one as a GIF.
 
 use std::time::Duration;
@@ -13,11 +14,18 @@ use iced::{
     Theme, color, gradient, keyboard, theme,
 };
 use wonderful_iced::{
-    appear, backdrop, check, collapse, glass, halo, layer, motion, number, progress, segmented,
-    skeleton, slider, switch,
+    appear, backdrop, check, collapse, glass, halo, layer, list, modal, motion, number, progress,
+    segmented, skeleton, slider, switch, toast, toasts,
 };
 
-const PAGES: [&str; 4] = ["Home", "Controls", "Layers", "Glass"];
+const PAGES: [&str; 5] = ["Home", "Controls", "Layers", "Overlays", "Glass"];
+const TRACKS: [&str; 5] = [
+    "Blue in Green",
+    "Clair de lune",
+    "Gymnopédie",
+    "Nuvole bianche",
+    "So What",
+];
 
 fn main() -> iced::Result {
     // The recordings run on a screen at 1: no need for sharper captures.
@@ -61,8 +69,21 @@ struct Demo {
     loading: bool,
     private: bool,
     banner: bool,
+    // Overlays
+    tracks: Vec<Track>,
+    open: Option<modal::Side>,
+    /// The side it keeps while it leaves.
+    side: modal::Side,
+    news: Vec<(u64, String)>,
+    told: u64,
     // Glass
     lens: Point,
+}
+
+/// A line of the queue, by its number in `TRACKS`.
+struct Track {
+    id: usize,
+    leaving: bool,
 }
 
 impl Default for Demo {
@@ -96,6 +117,11 @@ impl Default for Demo {
             loading: true,
             private: false,
             banner: true,
+            tracks: (0..4).map(|id| Track { id, leaving: false }).collect(),
+            open: None,
+            side: modal::Side::Center,
+            news: Vec::new(),
+            told: 0,
             lens: Point::new(560.0, 120.0),
         }
     }
@@ -120,6 +146,14 @@ enum Message {
     Loaded,
     Private(bool),
     Banner(bool),
+    Reverse,
+    AddTrack,
+    DropTrack(usize),
+    TrackGone(usize),
+    Open(modal::Side),
+    Close,
+    Tell(&'static str),
+    Gone(u64),
     Lens(Point),
 }
 
@@ -175,6 +209,30 @@ impl Demo {
             Message::Loaded => self.loading = false,
             Message::Private(on) => self.private = on,
             Message::Banner(on) => self.banner = on,
+            Message::Reverse => self.tracks.reverse(),
+            Message::AddTrack => {
+                let missing = (0..TRACKS.len()).find(|id| self.tracks.iter().all(|t| t.id != *id));
+                if let Some(id) = missing {
+                    self.tracks.insert(0, Track { id, leaving: false });
+                }
+            }
+            Message::DropTrack(id) => {
+                for track in &mut self.tracks {
+                    track.leaving |= track.id == id;
+                }
+            }
+            Message::TrackGone(id) => self.tracks.retain(|t| t.id != id || !t.leaving),
+            Message::Open(side) => {
+                self.open = Some(side);
+                self.side = side;
+            }
+            Message::Close => self.open = None,
+            Message::Tell(news) => {
+                self.open = None;
+                self.told += 1;
+                self.news.push((self.told, news.to_owned()));
+            }
+            Message::Gone(id) => self.news.retain(|(n, _)| *n != id),
             // `pin` would squeeze the lens past the bottom of the page.
             Message::Lens(at) => self.lens = Point::new(at.x, at.y.min(290.0)),
         }
@@ -205,9 +263,10 @@ impl Demo {
             0 => self.home(),
             1 => self.controls(),
             2 => self.layers(),
+            3 => self.overlays(),
             _ => self.glass(),
         };
-        column![
+        let page = column![
             row![
                 text("wonderful_iced").size(18).width(Fill),
                 segmented(PAGES, self.page)
@@ -222,6 +281,94 @@ impl Demo {
             .padding([14, 28]),
             page,
         ]
+        .height(Fill);
+
+        let news = self.news.iter().map(|(id, line)| {
+            let line = container(text(line).size(14)).padding([12, 16]);
+            toast(
+                *id,
+                line.style(|theme: &Theme| {
+                    let strong = theme.extended_palette().background.strong;
+                    raised(theme).background(strong.color).color(strong.text)
+                }),
+            )
+            .timeout(Duration::from_secs(4))
+        });
+        let page = modal(self.open.is_some(), page, self.dialog())
+            .side(self.side)
+            .on_close(Message::Close);
+        toasts(page, news).on_close(Message::Gone).into()
+    }
+
+    fn dialog(&self) -> Element<'_, Message> {
+        if self.side == modal::Side::Center {
+            return container(
+                column![
+                    text("Clear the queue?").size(20),
+                    text("The page behind no longer answers. Escape closes this.").size(14),
+                    row![
+                        plain_button("Cancel", Message::Close),
+                        plain_button("Clear", Message::Tell("The queue was spared, this time")),
+                    ]
+                    .spacing(8),
+                ]
+                .spacing(14),
+            )
+            .padding(24)
+            .style(raised)
+            .into();
+        }
+        container(
+            column![
+                text("Settings").size(20),
+                setting("Light theme", self.light, Message::Light),
+                setting("Reduced motion", self.reduced, Message::Reduced),
+                plain_button("Done", Message::Close),
+            ]
+            .spacing(18),
+        )
+        .width(260)
+        .height(Fill)
+        .padding(24)
+        .style(|theme| raised(theme).border(Border::default()))
+        .into()
+    }
+
+    fn overlays(&self) -> Element<'_, Message> {
+        let tracks = self.tracks.iter().map(|track| {
+            let line = row![
+                text(TRACKS[track.id]).size(15).width(Fill),
+                plain_button("Remove", Message::DropTrack(track.id)),
+            ]
+            .align_y(Center);
+            let line = layer(container(line).padding([6, 14]).style(surface))
+                .opacity(if track.leaving { 0.0 } else { 1.0 })
+                .on_end(Message::TrackGone(track.id));
+            (track.id, line)
+        });
+        row![
+            column![
+                row![
+                    plain_button("Add", Message::AddTrack),
+                    plain_button("Reverse", Message::Reverse),
+                ]
+                .spacing(6),
+                list(tracks).spacing(8),
+            ]
+            .spacing(10)
+            .width(Length::FillPortion(1)),
+            card(
+                "Over the page",
+                column![
+                    plain_button("Open a dialog", Message::Open(modal::Side::Center)),
+                    plain_button("Open a panel", Message::Open(modal::Side::Right)),
+                    plain_button("Send a toast", Message::Tell("The file is saved")),
+                ]
+                .spacing(8),
+            ),
+        ]
+        .spacing(16)
+        .padding([8, 28])
         .into()
     }
 
@@ -632,6 +779,15 @@ fn surface(theme: &Theme) -> container::Style {
     };
     container::Style::default()
         .background(fill)
+        .border(Border::default().rounded(14))
+}
+
+/// Opaque, for what stands over the page.
+fn raised(theme: &Theme) -> container::Style {
+    let palette = theme.extended_palette();
+    container::Style::default()
+        .background(palette.background.weak.color)
+        .color(palette.background.weak.text)
         .border(Border::default().rounded(14))
 }
 

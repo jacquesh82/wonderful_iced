@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `modal`: a dialog in the middle of the page, or a panel along an edge.
+- `toasts` and `toast`: messages that come over the page, wait, and leave.
+- `list`: rows with a key, that slide to their new place.
+
 ## 0.3.0 — 2027-01-01
 
 ### Added

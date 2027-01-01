@@ -2,7 +2,7 @@
 # Records the pages of examples/demo.rs as assets/<page>.gif, on virtual
 # screens: nothing opens on the desktop, and the result is the same every time.
 #
-#   scripts/demo-gif.sh [home|controls|layers|glass]...   (all by default)
+#   scripts/demo-gif.sh [home|controls|layers|overlays|glass]...   (all by default)
 #
 # Needs: Xvfb, xdotool, ffmpeg.
 set -euo pipefail
@@ -100,6 +100,26 @@ layers() {
     glide 528 349
     press 0.9
 }
+overlays() {
+    glide 120 87 # reverse, twice
+    press 0.9
+    press 0.9
+    glide 58 87 # one more track
+    press 0.9
+    glide 325 127 # and gone
+    press 1
+    glide 460 207 # two toasts
+    press 0.5
+    press 0.9
+    glide 455 165 # a panel, closed by a press outside
+    press 1
+    glide 200 300
+    press 0.6
+    glide 455 128 # a dialog, closed by Escape
+    press 1
+    xdotool key Escape
+    sleep 2.6
+}
 glass() {
     glide 210 100 30
     glide 330 190 26
@@ -169,7 +189,7 @@ record() (
     ls -lh "assets/$scene.gif"
 )
 
-[ $# -gt 0 ] || set -- home controls layers glass
+[ $# -gt 0 ] || set -- home controls layers overlays glass
 jobs=()
 for scene; do
     record "$scene" &
