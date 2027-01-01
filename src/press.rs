@@ -1,15 +1,17 @@
-//! What every control shares: held by the pointer, or focused by the keyboard.
+//! What every control shares: under the pointer, held by it, or focused by the
+//! keyboard.
 
 use std::time::Instant;
 
 use iced::advanced::Shell;
 use iced::advanced::mouse;
 use iced::advanced::widget::operation;
-use iced::{Event, keyboard, touch};
+use iced::{Event, keyboard, touch, window};
 
 use crate::motion::{Pace, Spring};
 
 const PRESS: Pace = Pace::new(120, 0.0);
+const HOVER: Pace = Pace::new(160, 0.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum By {
@@ -17,9 +19,20 @@ pub(crate) enum By {
     Keyboard,
 }
 
+/// Where a key sends the choice or the value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Go {
+    /// −1 or 1.
+    Step(i8),
+    First,
+    Last,
+}
+
 pub(crate) struct Press {
     spring: Spring,
     pressed: bool,
+    hover: Spring,
+    hovered: bool,
     focused: bool,
 }
 
@@ -28,6 +41,8 @@ impl Press {
         Self {
             spring: Spring::rest(0.0),
             pressed: false,
+            hover: Spring::rest(0.0),
+            hovered: false,
             focused: false,
         }
     }
@@ -38,7 +53,16 @@ impl Press {
     }
 
     pub fn moving(&self, now: Instant) -> bool {
-        !self.spring.done(now)
+        !self.spring.done(now) || !self.hover.done(now)
+    }
+
+    /// From 0 to 1 while the pointer is over it.
+    pub fn hover(&self, now: Instant) -> f32 {
+        self.hover.value(now).clamp(0.0, 1.0)
+    }
+
+    pub fn hovered(&self) -> bool {
+        self.hovered
     }
 
     pub fn pressed(&self) -> bool {
@@ -57,10 +81,20 @@ impl Press {
         }
     }
 
-    /// Disabled on the way: no longer held nor focused.
+    fn light(&mut self, hovered: bool, now: Instant) {
+        if self.hovered != hovered {
+            self.hovered = hovered;
+            let to = if hovered { 1.0 } else { 0.0 };
+            self.hover.retarget(to, HOVER.effective(), now);
+        }
+    }
+
+    /// Disabled on the way: no longer held, lit nor focused.
     pub fn disable(&mut self) {
+        let now = Instant::now();
         self.focused = false;
-        self.hold(false, Instant::now());
+        self.hold(false, now);
+        self.light(false, now);
     }
 
     /// Follows an event; says what activated the control, on release: leaving
@@ -73,6 +107,14 @@ impl Press {
         now: Instant,
         shell: &mut Shell<'_, Message>,
     ) -> Option<By> {
+        match event {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => self.light(over && enabled, now),
+            // A finger leaves no pointer behind.
+            Event::Mouse(mouse::Event::CursorLeft) | Event::Touch(_) => self.light(false, now),
+            // It may have moved away from a still pointer.
+            Event::Window(window::Event::RedrawRequested(_)) if !over => self.light(false, now),
+            _ => {}
+        }
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
@@ -108,26 +150,28 @@ impl Press {
         None
     }
 
-    /// Steps asked by the arrow keys: −1, 1, or 0.
-    pub fn arrows<Message>(&self, event: &Event, shell: &mut Shell<'_, Message>) -> i32 {
+    /// What the arrows, Home and End ask for, with the focus.
+    pub fn travel<Message>(&self, event: &Event, shell: &mut Shell<'_, Message>) -> Option<Go> {
         use keyboard::key::Named;
         let Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(key),
             ..
         }) = event
         else {
-            return 0;
+            return None;
         };
-        let step = match key {
-            Named::ArrowLeft | Named::ArrowDown => -1,
-            Named::ArrowRight | Named::ArrowUp => 1,
-            _ => return 0,
+        let go = match key {
+            Named::ArrowLeft | Named::ArrowDown => Go::Step(-1),
+            Named::ArrowRight | Named::ArrowUp => Go::Step(1),
+            Named::Home => Go::First,
+            Named::End => Go::Last,
+            _ => return None,
         };
         if !self.focused {
-            return 0;
+            return None;
         }
         shell.capture_event();
-        step
+        Some(go)
     }
 }
 
@@ -163,6 +207,32 @@ pub(crate) mod tests {
 
     pub fn moved(to: Point) -> Event {
         Event::Mouse(mouse::Event::CursorMoved { position: to })
+    }
+
+    #[test]
+    fn it_lights_under_the_pointer_only() {
+        let mut press = Press::new();
+        let mut messages: Vec<()> = Vec::new();
+        let frame = || Event::Window(window::Event::RedrawRequested(Instant::now()));
+        let finger = Event::Touch(touch::Event::FingerLifted {
+            id: touch::Finger(0),
+            position: Point::ORIGIN,
+        });
+        for (event, over, enabled, lit) in [
+            (moved(Point::ORIGIN), true, true, true),
+            (frame(), true, true, true),
+            // Scrolled away under a still pointer.
+            (frame(), false, true, false),
+            (moved(Point::ORIGIN), true, false, false),
+            (moved(Point::ORIGIN), true, true, true),
+            (Event::Mouse(mouse::Event::CursorLeft), false, true, false),
+            (moved(Point::ORIGIN), true, true, true),
+            (finger, true, true, false),
+        ] {
+            let mut shell = Shell::new(&mut messages);
+            press.update(&event, over, enabled, Instant::now(), &mut shell);
+            assert_eq!(press.hovered(), lit, "{event:?}");
+        }
     }
 
     pub fn key(key: keyboard::key::Named) -> Event {

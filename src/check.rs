@@ -334,6 +334,20 @@ where
         let square = bounds.shrink(self.size * 0.06 * state.press.value(now));
         let radius = self.size * 0.28;
 
+        // The fill is there before the tick is half drawn.
+        let fill = (drawn * 2.0).min(1.0);
+        let edge = mix(style.border, style.fill, fill);
+        let hover = state.press.hover(now);
+        if hover > 0.0 {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: bounds.expand(4.0 * hover),
+                    border: Border::default().rounded(radius + 4.0 * hover),
+                    ..Default::default()
+                },
+                edge.scale_alpha(0.25 * hover),
+            );
+        }
         if state.press.focused() {
             renderer.fill_quad(
                 renderer::Quad {
@@ -347,15 +361,13 @@ where
                 Color::TRANSPARENT,
             );
         }
-        // The fill is there before the tick is half drawn.
-        let fill = (drawn * 2.0).min(1.0);
         renderer.fill_quad(
             renderer::Quad {
                 bounds: square,
                 border: Border::default()
                     .rounded(radius)
                     .width(1.5)
-                    .color(mix(style.border, style.fill, fill).scale_alpha(alpha)),
+                    .color(edge.scale_alpha(alpha)),
                 ..Default::default()
             },
             style.fill.scale_alpha(fill * alpha),

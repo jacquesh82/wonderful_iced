@@ -259,6 +259,12 @@ where
             );
         };
 
+        let color = mix(style.track_off, style.track_on, slide);
+        let hover = state.press.hover(now);
+        if hover > 0.0 {
+            let veil = color.scale_alpha(0.25 * hover);
+            pill(track.expand(4.0 * hover), Border::default(), veil);
+        }
         if state.press.focused() {
             pill(
                 track.expand(3.0),
@@ -266,11 +272,7 @@ where
                 Color::TRANSPARENT,
             );
         }
-        pill(
-            track,
-            Border::default(),
-            mix(style.track_off, style.track_on, slide),
-        );
+        pill(track, Border::default(), color);
         pill(
             self.knob(track, slide, state.press.value(now)),
             Border::default(),
