@@ -14,8 +14,8 @@ use iced::{
 };
 use wonderful_iced::{
     appear, backdrop, button, check, collapse, glass, halo, layer, list, menu, modal, motion,
-    number, popover, progress, segmented, select, skeleton, slider, switch, themes::Pack, toast,
-    toasts, tooltip,
+    number, popover, progress, segmented, select, skeleton, slider, switch, switcher, themes::Pack,
+    toast, toasts, tooltip,
 };
 
 const PAGES: [&str; 6] = ["Home", "Controls", "Layers", "Overlays", "Menus", "Glass"];
@@ -328,14 +328,15 @@ impl Demo {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let page = match self.page {
+        let page = switcher(self.page, |page| match page {
             0 => self.home(),
             1 => self.controls(),
             2 => self.layers(),
             3 => self.overlays(),
             4 => self.menus(),
             _ => self.glass(),
-        };
+        })
+        .ordered();
         let page = column![
             row![
                 text("wonderful_iced").size(18).width(Fill),

@@ -72,6 +72,7 @@ and `tooltip` where their element is.
 | Widget | What it does |
 |---|---|
 | `number` | Each digit rolls to its new value: up when the number rises, down when it falls. You keep control of the format. |
+| `switcher` | One content gives way to another, in the direction you choose: pages, or the steps of a form. |
 | `collapse` | A section unfolds and pushes what follows. |
 | `skeleton` | A placeholder crossed by a gleam, shared by the whole page. |
 | `halo` | A hover and press veil that fades around any content. |
