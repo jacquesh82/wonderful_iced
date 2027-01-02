@@ -38,6 +38,7 @@ iced's `wgpu` renderer, which is its default.
 
 | Widget | What it does |
 |---|---|
+| `button` | Gives under the finger. A ring turns in place of its content while its action goes on, then a tick draws itself. |
 | `switch` | The knob slides on a spring and stretches while pressed. |
 | `check` | The tick draws itself. Its label answers too. |
 | `segmented` | The pill slides from one option to the next, stretching like a drop. |

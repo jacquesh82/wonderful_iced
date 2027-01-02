@@ -105,8 +105,18 @@ fn lit(phase: f32) -> (f32, f32) {
     (ease((phase - 0.3) / 0.7), ease(phase / 0.7))
 }
 
+/// The arc of a ring that turns since `start`: it breathes on its way.
+pub(crate) fn turning(now: Instant, start: Instant) -> (f32, f32) {
+    if motion::reduced() {
+        return (0.0, 0.3);
+    }
+    let turns = now.saturating_duration_since(start).as_secs_f32() / TURN;
+    let (tail, head) = lit(turns.fract());
+    (turns + tail * 0.8, turns + head * 0.8 + 0.06)
+}
+
 /// The `from`–`to` arc of a ring, in turns from the top, over its track.
-fn ring(
+pub(crate) fn ring(
     diameter: f32,
     thickness: f32,
     scale: f32,
@@ -269,12 +279,7 @@ where
             Shape::Ring(diameter) => {
                 let (from, to) = match self.value {
                     Some(_) => (0.0, state.value.value(now).clamp(0.0, 1.0)),
-                    None if still => (0.0, 0.3),
-                    None => {
-                        // The arc breathes while the whole ring turns.
-                        let (tail, head) = lit(turns.fract());
-                        (turns + tail * 0.8, turns + head * 0.8 + 0.06)
-                    }
+                    None => turning(now, state.start),
                 };
                 let scale = capture::scale();
                 let thickness = self.thickness.min(diameter / 2.0);
