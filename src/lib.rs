@@ -19,7 +19,8 @@
 //! - [`collapse()`]: a section that unfolds;
 //! - [`skeleton()`]: a placeholder crossed by a gleam;
 //! - [`halo()`]: a hover and press veil that fades around any content;
-//! - [`list()`]: rows that slide to their new place.
+//! - [`list()`]: rows that slide to their new place;
+//! - [`switcher()`]: a content that gives way to another.
 //!
 //! Over the page:
 //! - [`modal()`]: a dialog, or a panel along an edge;
@@ -79,6 +80,7 @@ pub mod skeleton;
 pub mod slider;
 mod surface;
 pub mod switch;
+pub mod switcher;
 pub mod themes;
 pub mod toast;
 pub mod tooltip;
@@ -101,6 +103,7 @@ pub use select::{Select, select};
 pub use skeleton::{Skeleton, skeleton};
 pub use slider::{Slider, slider};
 pub use switch::{Switch, switch};
+pub use switcher::{Switcher, switcher};
 pub use toast::{Toast, Toasts, toast, toasts};
 pub use tooltip::{Tooltip, tooltip};
 

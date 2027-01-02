@@ -10,6 +10,7 @@
 - `menu`: commands that open next to an element.
 - `select`: one option out of a list that opens under the field.
 - `button`: filled, quiet or for danger, it also tells how its action is going.
+- `switcher`: a content that gives way to another.
 
 ## 0.5.1 — 2027-01-01
 

@@ -523,7 +523,8 @@ pub(crate) mod tests {
         /// What shows once every motion has ended.
         pub fn rest<Message>(&mut self, view: impl Fn() -> View<Message>) -> Vec<u8> {
             self.with(view(), |_, _| {});
-            std::thread::sleep(Duration::from_millis(450));
+            // A spring of 280 ms, the longest here, stops after 625 ms.
+            std::thread::sleep(Duration::from_millis(750));
             self.draw_at(view(), Instant::now(), None)
         }
 
