@@ -6,6 +6,7 @@
 //! come from the application's iced theme, or from the caller.
 //!
 //! Controls:
+//! - [`button()`]: a button that tells how its action is going;
 //! - [`switch()`]: a switch whose knob stretches while pressed;
 //! - [`check()`]: a checkbox whose tick draws itself;
 //! - [`segmented()`]: a choice whose pill slides like a drop;
@@ -46,6 +47,7 @@
 //! See them all: `cargo run --release --example demo`.
 
 mod anchor;
+pub mod button;
 #[cfg(feature = "canvas")]
 pub mod canvas;
 pub mod capture;
@@ -81,6 +83,7 @@ pub mod themes;
 pub mod toast;
 pub mod tooltip;
 
+pub use button::{Button, button};
 pub use catalog::Catalog;
 pub use check::{Check, check};
 pub use collapse::{Collapse, collapse};

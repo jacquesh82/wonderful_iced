@@ -6,16 +6,16 @@
 use std::time::Duration;
 
 use iced::widget::{
-    Space, button, column, container, mouse_area, operation, pin, row, scrollable, stack, text,
+    Space, column, container, mouse_area, operation, pin, row, scrollable, stack, text,
 };
 use iced::{
     Alignment, Border, Center, Color, Element, Fill, Font, Length, Point, Subscription, Task,
     Theme, color, gradient, keyboard, theme,
 };
 use wonderful_iced::{
-    appear, backdrop, check, collapse, glass, halo, layer, list, menu, modal, motion, number,
-    popover, progress, segmented, select, skeleton, slider, switch, themes::Pack, toast, toasts,
-    tooltip,
+    appear, backdrop, button, check, collapse, glass, halo, layer, list, menu, modal, motion,
+    number, popover, progress, segmented, select, skeleton, slider, switch, themes::Pack, toast,
+    toasts, tooltip,
 };
 
 const PAGES: [&str; 6] = ["Home", "Controls", "Layers", "Overlays", "Menus", "Glass"];
@@ -96,6 +96,7 @@ struct Demo {
     about: bool,
     city: Option<usize>,
     done: &'static str,
+    save: button::Status,
     // Glass
     lens: Point,
 }
@@ -146,6 +147,7 @@ impl Default for Demo {
             about: false,
             city: None,
             done: "Nothing yet",
+            save: button::Status::Ready,
             lens: Point::new(560.0, 120.0),
         }
     }
@@ -184,6 +186,9 @@ enum Message {
     About(bool),
     City(usize),
     Done(&'static str),
+    Save,
+    SaveGoesOn,
+    CancelSave,
     Lens(Point),
 }
 
@@ -206,7 +211,12 @@ impl Demo {
             wonderful_iced::kthemes::follow().map(|desktop| Message::Desktop(Box::new(desktop)));
         #[cfg(not(feature = "kthemes"))]
         let desktop = Subscription::none();
-        Subscription::batch([tab, load, desktop])
+        let save = if self.save == button::Status::Ready {
+            Subscription::none()
+        } else {
+            iced::time::every(Duration::from_millis(1300)).map(|_| Message::SaveGoesOn)
+        };
+        Subscription::batch([tab, load, save, desktop])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -280,6 +290,14 @@ impl Demo {
             Message::About(open) => self.about = open,
             Message::City(n) => self.city = Some(n),
             Message::Done(what) => self.done = what,
+            Message::Save => self.save = button::Status::Busy,
+            Message::CancelSave => self.save = button::Status::Ready,
+            Message::SaveGoesOn => {
+                self.save = match self.save {
+                    button::Status::Busy => button::Status::Done,
+                    _ => button::Status::Ready,
+                };
+            }
             Message::Gone(id) => self.news.retain(|(n, _)| *n != id),
             // `pin` would squeeze the lens past the bottom of the page.
             Message::Lens(at) => self.lens = Point::new(at.x, at.y.min(290.0)),
@@ -460,7 +478,7 @@ impl Demo {
             ["By name", "By date", "By size"].map(|by| menu::item(by).on_press(Message::Done(by))),
         )
         .size(14);
-        row![
+        let top = row![
             card(
                 "Next to an element",
                 column![
@@ -507,9 +525,24 @@ impl Demo {
                 .spacing(12),
             ),
         ]
-        .spacing(16)
-        .padding([8, 28])
-        .into()
+        .spacing(16);
+        let save = card(
+            "An action that takes time",
+            row![
+                button(text("Save").size(14))
+                    .status(self.save)
+                    .on_press(Message::Save),
+                button(text("Cancel").size(14)).quiet().on_press_maybe(
+                    (self.save == button::Status::Busy).then_some(Message::CancelSave)
+                ),
+                Space::new().width(Fill),
+                button(text("Delete").size(14))
+                    .danger()
+                    .on_press(Message::Done("Delete")),
+            ]
+            .spacing(8),
+        );
+        column![top, save].spacing(16).padding([8, 28]).into()
     }
 
     fn home(&self) -> Element<'_, Message> {
@@ -518,10 +551,10 @@ impl Demo {
         let rooms = self.rooms.iter().enumerate().map(|(n, room)| {
             let chosen = n == self.current;
             halo(
-                button(text(room.name).size(15))
+                iced::widget::button(text(room.name).size(15))
                     .width(Fill)
                     .padding([10, 14])
-                    .style(move |theme: &Theme, _| button::Style {
+                    .style(move |theme: &Theme, _| iced::widget::button::Style {
                         text_color: if chosen {
                             theme.palette().primary
                         } else {
@@ -842,44 +875,24 @@ impl Demo {
 }
 
 fn plain_button<'a>(label: &'a str, message: Message) -> Element<'a, Message> {
-    halo(
-        button(text(label).size(14))
-            .padding([7, 12])
-            .style(|theme: &Theme, _| button::Style {
-                text_color: mix_primary(theme),
-                ..Default::default()
-            })
-            .on_press(message),
-    )
-    .into()
-}
-
-/// The accent color, readable as text on both themes.
-fn mix_primary(theme: &Theme) -> Color {
-    let (accent, text) = (theme.palette().primary, theme.palette().text);
-    Color::from_rgb(
-        accent.r * 0.7 + text.r * 0.3,
-        accent.g * 0.7 + text.g * 0.3,
-        accent.b * 0.7 + text.b * 0.3,
-    )
+    button(text(label).size(14))
+        .quiet()
+        .padding([7, 12])
+        .on_press(message)
+        .into()
 }
 
 /// A round button without background: the halo carries hover and press.
 fn step<'a>(label: &'a str, by: i32) -> Element<'a, Message> {
-    halo(
-        button(text(label).size(22).center())
-            .width(38)
-            .height(38)
-            .padding(0)
-            .style(|theme: &Theme, _| button::Style {
-                text_color: theme.palette().text,
-                ..Default::default()
-            })
-            .on_press(Message::Warmer(by)),
-    )
-    .radius(19)
-    .strength(0.12, 0.24)
-    .into()
+    button(text(label).size(22).center().width(38).height(38))
+        .padding(0)
+        .style(|theme: &Theme| button::Style {
+            text: theme.palette().text,
+            radius: 19.0,
+            ..button::Style::from_theme(theme, button::Kind::Quiet)
+        })
+        .on_press(Message::Warmer(by))
+        .into()
 }
 
 fn setting<'a>(label: &'a str, on: bool, message: fn(bool) -> Message) -> Element<'a, Message> {

@@ -97,6 +97,12 @@ impl Press {
         self.light(false, now);
     }
 
+    /// Does not answer for now: no longer held nor lit, but it keeps the focus.
+    pub fn dim(&mut self, now: Instant) {
+        self.hold(false, now);
+        self.light(false, now);
+    }
+
     /// Follows an event; says what activated the control, on release: leaving
     /// before releasing cancels.
     pub fn update<Message>(
