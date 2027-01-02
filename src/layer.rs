@@ -251,6 +251,21 @@ pub(crate) fn send_away(tree: &mut Tree, look: Look, pace: Pace, now: Instant) {
     state.aim(look, pace.effective(), now);
 }
 
+/// Brings back the block of a layer that was away.
+pub(crate) fn bring(tree: &mut Tree, look: Look, pace: Pace, now: Instant) {
+    let state = tree.state.downcast_mut::<State>();
+    state.away = None;
+    state.aim(look, pace.effective(), now);
+}
+
+/// The block of a layer is away from the start, until it is brought.
+pub(crate) fn keep_away(tree: &mut Tree, look: Look) {
+    let state = tree.state.downcast_mut::<State>();
+    state.springs = look.values().map(Spring::rest);
+    state.away = Some(look);
+    state.entrance = Entrance::Done;
+}
+
 /// How much the block of a layer shows, from 0 to 1.
 pub(crate) fn opacity(tree: &Tree, now: Instant) -> f32 {
     tree.state.downcast_ref::<State>().look(now).opacity

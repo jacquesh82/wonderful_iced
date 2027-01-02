@@ -22,7 +22,8 @@
 //! Over the page:
 //! - [`modal()`]: a dialog, or a panel along an edge;
 //! - [`toasts()`]: messages that come, wait, and leave;
-//! - [`popover()`]: a block that opens next to an element.
+//! - [`popover()`]: a block that opens next to an element;
+//! - [`tooltip()`]: a few words, while the pointer rests on an element.
 //!
 //! What iced alone does not do, with either of its renderers (see
 //! [`capture`]):
@@ -68,9 +69,11 @@ pub mod progress;
 pub mod segmented;
 pub mod skeleton;
 pub mod slider;
+mod surface;
 pub mod switch;
 pub mod themes;
 pub mod toast;
+pub mod tooltip;
 
 pub use catalog::Catalog;
 pub use check::{Check, check};
@@ -88,6 +91,7 @@ pub use skeleton::{Skeleton, skeleton};
 pub use slider::{Slider, slider};
 pub use switch::{Switch, switch};
 pub use toast::{Toast, Toasts, toast, toasts};
+pub use tooltip::{Tooltip, tooltip};
 
 use iced::Color;
 

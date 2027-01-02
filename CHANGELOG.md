@@ -6,6 +6,7 @@
 
 - `popover`: a block that opens next to an element, above the page. It may be
   made of `glass`.
+- `tooltip`: a few words next to an element, while the pointer rests on it.
 
 ## 0.5.1 — 2027-01-01
 
