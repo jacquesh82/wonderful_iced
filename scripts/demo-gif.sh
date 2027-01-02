@@ -2,7 +2,7 @@
 # Records the pages of examples/demo.rs as assets/<page>.gif, on virtual
 # screens: nothing opens on the desktop, and the result is the same every time.
 #
-#   scripts/demo-gif.sh [home|controls|layers|overlays|glass]...   (all by default)
+#   scripts/demo-gif.sh [home|controls|layers|overlays|menus|glass]...   (all by default)
 #
 # Needs: Xvfb, xdotool, ffmpeg.
 set -euo pipefail
@@ -120,6 +120,59 @@ overlays() {
     xdotool key Escape
     sleep 2.6
 }
+# Before the recording: a theme, a city and a command, for the scene to end on.
+before_menus() {
+    glide 560 133
+    press 0.5
+    glide 500 175 8 # slate
+    press 0.6
+    glide 560 181
+    press 0.5
+    xdotool key Home Return
+    sleep 0.5
+    glide 677 296
+    press 0.4
+}
+menus() {
+    glide 67 132 # a menu, and a command
+    press 0.5
+    glide 90 202 12
+    sleep 0.2
+    glide 90 271 14
+    sleep 0.3
+    press 0.7
+    glide 121 133 # a tooltip
+    sleep 1
+    glide 181 133 8 # a popover, closed by a press outside
+    press 1.1
+    glide 330 380
+    press 0.5
+    glide 560 133 # another theme, and back
+    press 0.6
+    glide 500 205 10
+    press 1
+    glide 560 133 10
+    press 0.5
+    glide 500 175 10
+    press 0.8
+    glide 560 181 10 # a long list, from the keyboard
+    press 0.5
+    for key in Down Down Down Down Down Down Down; do
+        xdotool key $key
+        sleep 0.14
+    done
+    sleep 0.3
+    xdotool key Home
+    sleep 0.4
+    xdotool key Return
+    sleep 0.4
+    glide 76 296 20 # an action that takes time
+    press 0.1
+    glide 150 370 12 # out of the way of the ring and the tick
+    sleep 2.7
+    glide 677 296 20
+    press 0.5
+}
 glass() {
     glide 210 100 30
     glide 330 190 26
@@ -167,6 +220,7 @@ record() (
     sleep 0.3
     rest=(640 420)
     [ "$scene" = glass ] && rest=(560 200)
+    [ "$scene" = menus ] && before_menus
     glide "${rest[@]}" 30
     sleep 2.2
 
@@ -189,7 +243,7 @@ record() (
     ls -lh "assets/$scene.gif"
 )
 
-[ $# -gt 0 ] || set -- home controls layers overlays glass
+[ $# -gt 0 ] || set -- home controls layers overlays menus glass
 jobs=()
 for scene; do
     record "$scene" &
