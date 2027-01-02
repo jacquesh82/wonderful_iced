@@ -28,25 +28,19 @@
 use std::time::Instant;
 
 use iced::advanced::overlay::Group;
-use iced::advanced::widget::operation::{Focusable, focusable};
-use iced::advanced::widget::{Id, Operation, Tree, tree};
+use iced::advanced::widget::operation::focusable;
+use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::{Alignment, Element, Event, Length, Pixels, Rectangle, Size, Vector, window};
 
 pub use crate::anchor::Side;
-use crate::anchor::{self, Anchored, Link, Place};
+use crate::anchor::{self, AWAY, Anchored, Link, Place, Refocus};
 use crate::capture::Offscreen;
 use crate::layer::{self, Layer, Look, layer};
 use crate::motion::Pace;
 
 const COME: Pace = Pace::new(200, 0.0);
 const LEAVE: Pace = Pace::new(130, 0.0);
-
-const AWAY: Look = Look {
-    opacity: 0.0,
-    scale: 0.96,
-    ..Look::PLAIN
-};
 
 pub struct Popover<'a, Message, Theme, Renderer> {
     anchor: Element<'a, Message, Theme, Renderer>,
@@ -117,25 +111,6 @@ struct State {
     seen: bool,
     /// The block was shown since it was last made.
     used: bool,
-}
-
-/// Gives the focus to the control of this rank.
-struct Refocus {
-    rank: usize,
-    current: usize,
-}
-
-impl Operation for Refocus {
-    fn focusable(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
-        if self.current == self.rank {
-            state.focus();
-        }
-        self.current += 1;
-    }
-
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
 }
 
 impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer>
@@ -329,7 +304,7 @@ where
                 link: &mut state.link,
                 anchor: layout.bounds() + translation,
                 place: self.place,
-                open: self.open,
+                answers: self.open,
                 on_close: self.on_close.as_deref(),
             }))
         });
@@ -355,16 +330,12 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capture::tests::renderer;
+    use crate::anchor::tests::{Window, frame, pixel};
     use crate::press::tests::{down, key, up};
     use crate::{backdrop, glass};
-    use iced::advanced::clipboard;
-    use iced::advanced::renderer::Headless as _;
     use iced::keyboard::key::Named;
     use iced::widget::{Space, column, container, row, scrollable};
     use iced::{Color, Fill, Point, Theme, keyboard};
-    use iced_runtime::user_interface::{Cache, UserInterface};
-    use std::time::Duration;
 
     #[derive(Debug, Clone, PartialEq)]
     enum Message {
@@ -377,7 +348,6 @@ mod tests {
 
     type View = Element<'static, Message, Theme, iced::Renderer>;
 
-    const SIZE: Size = Size::new(400.0, 300.0);
     const PAGE: Point = Point::new(10.0, 10.0);
     const ANCHOR: Point = Point::new(10.0, 110.0);
     /// 8 under the anchor, which is 22 high.
@@ -402,100 +372,6 @@ mod tests {
 
     fn closing(open: bool) -> View {
         page(bare(open).on_close(Message::Close))
-    }
-
-    /// The page as iced runs it, overlays included.
-    struct Window {
-        cache: Option<Cache>,
-        renderer: iced::Renderer,
-        now: Instant,
-    }
-
-    impl Window {
-        fn new() -> Self {
-            Self {
-                cache: Some(Cache::new()),
-                renderer: renderer(),
-                now: Instant::now(),
-            }
-        }
-
-        fn with<T>(
-            &mut self,
-            view: View,
-            run: impl FnOnce(
-                &mut UserInterface<'_, Message, Theme, iced::Renderer>,
-                &mut iced::Renderer,
-            ) -> T,
-        ) -> T {
-            let cache = self.cache.take().unwrap_or_default();
-            let mut ui = UserInterface::build(view, SIZE, cache, &mut self.renderer);
-            let result = run(&mut ui, &mut self.renderer);
-            self.cache = Some(ui.into_cache());
-            result
-        }
-
-        fn send(&mut self, view: View, events: &[Event], at: Point) -> Vec<Message> {
-            let mut messages = Vec::new();
-            self.with(view, |ui, renderer| {
-                for event in events {
-                    ui.update(
-                        std::slice::from_ref(event),
-                        mouse::Cursor::Available(at),
-                        renderer,
-                        &mut clipboard::Null,
-                        &mut messages,
-                    );
-                }
-            });
-            messages
-        }
-
-        /// What shows once every motion has ended.
-        fn rest(&mut self, view: fn() -> View) -> Vec<u8> {
-            self.with(view(), |_, _| {});
-            std::thread::sleep(Duration::from_millis(450));
-            self.now = Instant::now();
-            let frame = Event::Window(window::Event::RedrawRequested(self.now));
-            self.with(view(), |ui, renderer| {
-                for _ in 0..2 {
-                    ui.update(
-                        std::slice::from_ref(&frame),
-                        mouse::Cursor::Unavailable,
-                        renderer,
-                        &mut clipboard::Null,
-                        &mut Vec::new(),
-                    );
-                }
-                let style = renderer::Style {
-                    text_color: Color::BLACK,
-                };
-                ui.draw(renderer, &Theme::Light, &style, mouse::Cursor::Unavailable);
-                renderer.screenshot(Size::new(400, 300), 1.0, Color::WHITE)
-            })
-        }
-
-        /// Ranks of the focused controls, those of the anchor's page first.
-        fn focused(&mut self, view: View) -> Option<usize> {
-            self.with(view, |ui, renderer| {
-                anchor::count(|operation| ui.operate(renderer, operation)).focused
-            })
-        }
-
-        fn focus(&mut self, view: View, rank: usize) {
-            self.with(view, |ui, renderer| {
-                ui.operate(renderer, &mut Refocus { rank, current: 0 });
-            });
-        }
-    }
-
-    fn pixel(image: &[u8], x: usize, y: usize) -> [u8; 3] {
-        let at = (y * 400 + x) * 4;
-        [image[at], image[at + 1], image[at + 2]]
-    }
-
-    fn frame() -> Event {
-        Event::Window(window::Event::RedrawRequested(Instant::now()))
     }
 
     #[test]

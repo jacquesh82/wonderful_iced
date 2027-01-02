@@ -16,7 +16,7 @@ use iced::{
 };
 use wonderful_iced::{
     appear, backdrop, check, collapse, glass, halo, layer, list, modal, motion, number, popover,
-    progress, segmented, skeleton, slider, switch, themes::Pack, toast, toasts,
+    progress, segmented, skeleton, slider, switch, themes::Pack, toast, toasts, tooltip,
 };
 
 const PAGES: [&str; 5] = ["Home", "Controls", "Layers", "Overlays", "Glass"];
@@ -383,8 +383,14 @@ impl Demo {
         row![
             column![
                 row![
-                    plain_button("Add", Message::AddTrack),
-                    plain_button("Reverse", Message::Reverse),
+                    tooltip(
+                        plain_button("Add", Message::AddTrack),
+                        text("The next track, at the top").size(13),
+                    ),
+                    tooltip(
+                        plain_button("Reverse", Message::Reverse),
+                        text("The last one first").size(13),
+                    ),
                 ]
                 .spacing(6),
                 list(tracks).spacing(8),

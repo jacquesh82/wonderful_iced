@@ -3,13 +3,13 @@
 
 use std::time::Instant;
 
-use iced::advanced::widget::operation::{Outcome, focusable};
-use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::widget::operation::{Focusable, Outcome, focusable};
+use iced::advanced::widget::{Id, Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::{Alignment, Event, Point, Rectangle, Size, Vector, keyboard, touch};
 
 use crate::capture::Offscreen;
-use crate::layer::{self, Layer};
+use crate::layer::{self, Layer, Look};
 
 /// Least room kept between the block and the edges of the window.
 const MARGIN: f32 = 8.0;
@@ -17,6 +17,13 @@ const MARGIN: f32 = 8.0;
 const LEAST: f32 = 48.0;
 /// How far the block slides away from its anchor as it comes.
 const SLIDE: f32 = 8.0;
+
+/// Where a block comes from, and goes, apart from its slide.
+pub(crate) const AWAY: Look = Look {
+    opacity: 0.0,
+    scale: 0.96,
+    ..Look::PLAIN
+};
 
 /// The side of the anchor a block opens on. It takes the other one when there
 /// is more room there, and this one is too small.
@@ -164,8 +171,8 @@ pub(crate) struct Anchored<'a, 'b, Message, Theme, Renderer> {
     /// In the window.
     pub anchor: Rectangle,
     pub place: Place,
-    /// Otherwise it is on its way out, and no longer answers.
-    pub open: bool,
+    /// Otherwise it only shows: the page under it gets every event.
+    pub answers: bool,
     /// Sent on Escape, or a press outside.
     pub on_close: Option<&'b (dyn Fn() -> Message + 'a)>,
 }
@@ -179,6 +186,15 @@ impl<Message, Theme, Renderer> Anchored<'_, '_, Message, Theme, Renderer>
 where
     Renderer: Offscreen,
 {
+    /// The pointer, as the block may know it.
+    fn seen_by(&self, cursor: mouse::Cursor) -> mouse::Cursor {
+        if self.answers {
+            cursor
+        } else {
+            mouse::Cursor::Unavailable
+        }
+    }
+
     /// Tab goes round within the block. Says whether it holds any control.
     fn walk(&mut self, back: bool, layout: Layout<'_>, renderer: &Renderer) -> bool {
         // Past the last one, iced leaves nothing focused: once more goes back
@@ -200,6 +216,25 @@ where
             }
         }
         true
+    }
+}
+
+/// Gives the focus to the control of this rank.
+pub(crate) struct Refocus {
+    pub rank: usize,
+    pub current: usize,
+}
+
+impl Operation for Refocus {
+    fn focusable(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+        if self.current == self.rank {
+            state.focus();
+        }
+        self.current += 1;
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
     }
 }
 
@@ -241,7 +276,7 @@ where
     }
 
     fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
-        if let Some(block) = block(layout).filter(|_| self.open) {
+        if let Some(block) = block(layout).filter(|_| self.answers) {
             self.block.operate(self.tree, block, renderer, operation);
         }
     }
@@ -267,17 +302,20 @@ where
             // The pointer took over from the keyboard.
             self.link.lost = None;
         }
-        self.block.update(
-            self.tree,
-            event,
-            place,
-            cursor,
-            renderer,
-            clipboard,
-            shell,
-            &layout.bounds(),
-        );
-        if !self.open || shell.is_event_captured() {
+        // Its own motions go on even when it does not answer.
+        if self.answers || matches!(event, Event::Window(_)) {
+            self.block.update(
+                self.tree,
+                event,
+                place,
+                self.seen_by(cursor),
+                renderer,
+                clipboard,
+                shell,
+                &layout.bounds(),
+            );
+        }
+        if !self.answers || shell.is_event_captured() {
             return;
         }
 
@@ -335,7 +373,7 @@ where
         renderer: &Renderer,
     ) -> mouse::Interaction {
         match block(layout) {
-            Some(place) if self.open && cursor.is_over(place.bounds()) => self
+            Some(place) if self.answers && cursor.is_over(place.bounds()) => self
                 .block
                 .mouse_interaction(self.tree, place, cursor, &layout.bounds(), renderer)
                 // Not `None`, which would let the page under it answer.
@@ -366,7 +404,7 @@ where
                 theme,
                 style,
                 place,
-                cursor,
+                self.seen_by(cursor),
                 &(window - by),
             );
         });
@@ -377,15 +415,133 @@ where
         layout: Layout<'c>,
         renderer: &Renderer,
     ) -> Option<overlay::Element<'c, Message, Theme, Renderer>> {
-        let place = block(layout).filter(|_| self.open)?;
+        let place = block(layout).filter(|_| self.answers)?;
         self.block
             .overlay(self.tree, place, renderer, &layout.bounds(), Vector::ZERO)
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::capture::tests::renderer;
+    use iced::advanced::clipboard;
+    use iced::advanced::renderer::Headless as _;
+    use iced::{Color, Element, Theme, window};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+    use std::time::Duration;
+
+    /// A page of 400 × 300 as iced runs it, overlays included.
+    pub struct Window {
+        cache: Option<Cache>,
+        renderer: iced::Renderer,
+    }
+
+    type View<Message> = Element<'static, Message, Theme, iced::Renderer>;
+
+    impl Window {
+        pub fn new() -> Self {
+            Self {
+                cache: Some(Cache::new()),
+                renderer: renderer(),
+            }
+        }
+
+        fn with<Message, T>(
+            &mut self,
+            view: View<Message>,
+            run: impl FnOnce(
+                &mut UserInterface<'_, Message, Theme, iced::Renderer>,
+                &mut iced::Renderer,
+            ) -> T,
+        ) -> T {
+            let cache = self.cache.take().unwrap_or_default();
+            let mut ui = UserInterface::build(view, WINDOW, cache, &mut self.renderer);
+            let result = run(&mut ui, &mut self.renderer);
+            self.cache = Some(ui.into_cache());
+            result
+        }
+
+        pub fn send<Message>(
+            &mut self,
+            view: View<Message>,
+            events: &[Event],
+            at: Point,
+        ) -> Vec<Message> {
+            let mut messages = Vec::new();
+            self.with(view, |ui, renderer| {
+                for event in events {
+                    ui.update(
+                        std::slice::from_ref(event),
+                        mouse::Cursor::Available(at),
+                        renderer,
+                        &mut clipboard::Null,
+                        &mut messages,
+                    );
+                }
+            });
+            messages
+        }
+
+        /// What shows in the light theme, after a frame at a given time.
+        pub fn draw_at<Message>(
+            &mut self,
+            view: View<Message>,
+            now: Instant,
+            at: impl Into<Option<Point>>,
+        ) -> Vec<u8> {
+            let cursor = match at.into() {
+                Some(at) => mouse::Cursor::Available(at),
+                None => mouse::Cursor::Unavailable,
+            };
+            self.with(view, |ui, renderer| {
+                // Once for what ends, once for what it leaves.
+                for _ in 0..2 {
+                    ui.update(
+                        &[Event::Window(window::Event::RedrawRequested(now))],
+                        cursor,
+                        renderer,
+                        &mut clipboard::Null,
+                        &mut Vec::new(),
+                    );
+                }
+                let style = renderer::Style {
+                    text_color: Color::BLACK,
+                };
+                ui.draw(renderer, &Theme::Light, &style, cursor);
+                renderer.screenshot(Size::new(400, 300), 1.0, Color::WHITE)
+            })
+        }
+
+        /// What shows once every motion has ended.
+        pub fn rest<Message>(&mut self, view: impl Fn() -> View<Message>) -> Vec<u8> {
+            self.with(view(), |_, _| {});
+            std::thread::sleep(Duration::from_millis(450));
+            self.draw_at(view(), Instant::now(), None)
+        }
+
+        /// The rank of the focused control: those of the page come first.
+        pub fn focused<Message>(&mut self, view: View<Message>) -> Option<usize> {
+            self.with(view, |ui, renderer| {
+                count(|operation| ui.operate(renderer, operation)).focused
+            })
+        }
+
+        pub fn focus<Message>(&mut self, view: View<Message>, rank: usize) {
+            self.with(view, |ui, renderer| {
+                ui.operate(renderer, &mut Refocus { rank, current: 0 });
+            });
+        }
+    }
+
+    pub fn pixel(image: &[u8], x: usize, y: usize) -> [u8; 3] {
+        let at = (y * 400 + x) * 4;
+        [image[at], image[at + 1], image[at + 2]]
+    }
+
+    pub fn frame() -> Event {
+        Event::Window(window::Event::RedrawRequested(Instant::now()))
+    }
 
     const WINDOW: Size = Size::new(400.0, 300.0);
     const BELOW: Place = Place {
