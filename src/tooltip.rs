@@ -35,7 +35,7 @@ use crate::capture::Offscreen;
 use crate::catalog::{Catalog, StyleFn};
 use crate::layer::{self, Layer, Look, layer};
 use crate::motion::Pace;
-use crate::surface::{Paint, Surface};
+use crate::surface::{Paint, Surface, raised};
 
 const COME: Pace = Pace::new(150, 0.0);
 const LEAVE: Pace = Pace::new(100, 0.0);
@@ -65,11 +65,11 @@ impl Style {
 
     /// The same, for any theme with such a palette.
     pub fn from_palette(p: &Extended) -> Self {
-        let surface = p.background.strong;
+        let text = p.background.base.text;
         Self {
-            background: surface.color,
-            text: surface.text,
-            edge: surface.text.scale_alpha(0.12),
+            background: raised(p),
+            text,
+            edge: text.scale_alpha(0.16),
             radius: 8.0,
         }
     }
@@ -97,6 +97,7 @@ pub fn tooltip<'a, Message, Theme, Renderer>(
             side: Side::Top,
             align: Alignment::Center,
             gap: 6.0,
+            wide: false,
         },
         delay: DELAY,
         padding: Padding::from([6, 10]),
@@ -429,6 +430,7 @@ where
                     text: style.text,
                     edge: style.edge,
                     radius: style.radius,
+                    shadow: Color::TRANSPARENT,
                 }
             }),
         };
@@ -588,10 +590,15 @@ mod tests {
 
     #[test]
     fn its_surface_takes_the_colors_of_the_theme() {
+        let theme = |theme: &Theme| Style {
+            radius: 0.0,
+            background: theme.palette().primary,
+            ..Style::from_theme(theme)
+        };
         let view = || -> Element<'static, (), Theme, iced::Renderer> {
             let content = Space::new().width(40).height(20);
             let anchor = Space::new().width(60).height(20);
-            column![tooltip(anchor, content).side(Side::Bottom)].into()
+            column![tooltip(anchor, content).side(Side::Bottom).style(theme)].into()
         };
         let mut window = Window::new();
         let start = Instant::now()
@@ -600,7 +607,7 @@ mod tests {
         let at = Point::new(10.0, 10.0);
         window.draw_at(view(), start, at);
         let image = window.draw_at(view(), start + DELAY, at);
-        let [r, g, b, _] = Style::from_theme(&Theme::Light).background.into_rgba8();
+        let [r, g, b, _] = theme(&Theme::Light).background.into_rgba8();
         assert_eq!(pixel(&image, 30, 40), [r, g, b]);
     }
 }

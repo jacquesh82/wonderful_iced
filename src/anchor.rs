@@ -68,6 +68,8 @@ pub(crate) struct Place {
     /// Along the side.
     pub align: Alignment,
     pub gap: f32,
+    /// At least as wide as the anchor.
+    pub wide: bool,
 }
 
 impl Place {
@@ -100,7 +102,12 @@ impl Place {
             };
             *along = along.min(room);
         }
-        layout::Limits::new(Size::ZERO, most)
+        let least = if self.wide {
+            anchor.width.min(most.width)
+        } else {
+            0.0
+        };
+        layout::Limits::new(Size::new(least, 0.0), most)
     }
 
     /// The side a block of this size takes, and its corner.
@@ -548,6 +555,7 @@ pub(crate) mod tests {
         side: Side::Bottom,
         align: Alignment::Start,
         gap: 6.0,
+        wide: false,
     };
 
     fn anchor(x: f32, y: f32) -> Rectangle {

@@ -9,6 +9,7 @@
 //! - [`switch()`]: a switch whose knob stretches while pressed;
 //! - [`check()`]: a checkbox whose tick draws itself;
 //! - [`segmented()`]: a choice whose pill slides like a drop;
+//! - [`select()`]: a choice out of a list that opens;
 //! - [`slider()`]: an elastic slider;
 //! - [`progress()`]: a bar or a ring, for a known or unknown time.
 //!
@@ -23,6 +24,7 @@
 //! - [`modal()`]: a dialog, or a panel along an edge;
 //! - [`toasts()`]: messages that come, wait, and leave;
 //! - [`popover()`]: a block that opens next to an element;
+//! - [`menu()`]: commands that open next to an element;
 //! - [`tooltip()`]: a few words, while the pointer rests on an element.
 //!
 //! What iced alone does not do, with either of its renderers (see
@@ -59,14 +61,18 @@ mod keyed;
 pub mod kthemes;
 pub mod layer;
 pub mod list;
+pub mod menu;
 pub mod modal;
 pub mod motion;
 pub mod number;
+mod opener;
 mod pixels;
 pub mod popover;
 mod press;
 pub mod progress;
+mod rows;
 pub mod segmented;
+pub mod select;
 pub mod skeleton;
 pub mod slider;
 mod surface;
@@ -82,11 +88,13 @@ pub use glass::{Backdrop, Glass, backdrop, glass};
 pub use halo::{Halo, halo};
 pub use layer::{Layer, Look, appear, layer};
 pub use list::{List, list};
+pub use menu::{Menu, menu};
 pub use modal::{Modal, modal};
 pub use number::{Number, number};
 pub use popover::{Popover, popover};
 pub use progress::{Progress, progress};
 pub use segmented::{Segmented, segmented};
+pub use select::{Select, select};
 pub use skeleton::{Skeleton, skeleton};
 pub use slider::{Slider, slider};
 pub use switch::{Switch, switch};

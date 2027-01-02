@@ -70,6 +70,7 @@ pub fn popover<'a, Message, Theme, Renderer>(
             side: Side::Bottom,
             align: Alignment::Center,
             gap: 8.0,
+            wide: false,
         },
         on_close: None,
     }

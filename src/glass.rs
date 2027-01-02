@@ -260,7 +260,7 @@ impl<Message, Theme, Renderer> Glass<'_, Message, Theme, Renderer> {
 
 /// Distance to the edge of a rounded rectangle centered on the origin,
 /// negative inside, and the direction of the nearest edge.
-fn edge(p: Point, half: Size, radius: f32) -> (f32, Vector) {
+pub(crate) fn edge(p: Point, half: Size, radius: f32) -> (f32, Vector) {
     let q =
         Vector::new(p.x.abs() - half.width, p.y.abs() - half.height) + Vector::new(radius, radius);
     let sign = Vector::new(1.0f32.copysign(p.x), 1.0f32.copysign(p.y));

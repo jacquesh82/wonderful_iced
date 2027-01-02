@@ -1,25 +1,38 @@
 //! Demo of wonderful_iced, one page per family of widgets.
 //!
-//! `cargo run --release --example demo`, or `-- home|controls|layers|overlays|glass`
-//! to
-//! start on a page; `scripts/demo-gif.sh` records each one as a GIF.
+//! `cargo run --release --example demo`, or `-- home|controls|layers|overlays|menus|glass`
+//! to start on a page; `scripts/demo-gif.sh` records each one as a GIF.
 
 use std::time::Duration;
 
 use iced::widget::{
-    Space, button, column, container, mouse_area, operation, pick_list, pin, row, scrollable,
-    stack, text,
+    Space, button, column, container, mouse_area, operation, pin, row, scrollable, stack, text,
 };
 use iced::{
     Alignment, Border, Center, Color, Element, Fill, Font, Length, Point, Subscription, Task,
     Theme, color, gradient, keyboard, theme,
 };
 use wonderful_iced::{
-    appear, backdrop, check, collapse, glass, halo, layer, list, modal, motion, number, popover,
-    progress, segmented, skeleton, slider, switch, themes::Pack, toast, toasts, tooltip,
+    appear, backdrop, check, collapse, glass, halo, layer, list, menu, modal, motion, number,
+    popover, progress, segmented, select, skeleton, slider, switch, themes::Pack, toast, toasts,
+    tooltip,
 };
 
-const PAGES: [&str; 5] = ["Home", "Controls", "Layers", "Overlays", "Glass"];
+const PAGES: [&str; 6] = ["Home", "Controls", "Layers", "Overlays", "Menus", "Glass"];
+const CITIES: [&str; 12] = [
+    "Bordeaux",
+    "Brest",
+    "Dijon",
+    "Grenoble",
+    "Lille",
+    "Lyon",
+    "Marseille",
+    "Nantes",
+    "Paris",
+    "Rennes",
+    "Strasbourg",
+    "Toulouse",
+];
 const TRACKS: [&str; 5] = [
     "Blue in Green",
     "Clair de lune",
@@ -79,7 +92,10 @@ struct Demo {
     side: modal::Side,
     news: Vec<(u64, String)>,
     told: u64,
+    // Menus
     about: bool,
+    city: Option<usize>,
+    done: &'static str,
     // Glass
     lens: Point,
 }
@@ -128,6 +144,8 @@ impl Default for Demo {
             news: Vec::new(),
             told: 0,
             about: false,
+            city: None,
+            done: "Nothing yet",
             lens: Point::new(560.0, 120.0),
         }
     }
@@ -164,6 +182,8 @@ enum Message {
     Tell(&'static str),
     Gone(u64),
     About(bool),
+    City(usize),
+    Done(&'static str),
     Lens(Point),
 }
 
@@ -258,6 +278,8 @@ impl Demo {
                 self.news.push((self.told, news.to_owned()));
             }
             Message::About(open) => self.about = open,
+            Message::City(n) => self.city = Some(n),
+            Message::Done(what) => self.done = what,
             Message::Gone(id) => self.news.retain(|(n, _)| *n != id),
             // `pin` would squeeze the lens past the bottom of the page.
             Message::Lens(at) => self.lens = Point::new(at.x, at.y.min(290.0)),
@@ -293,6 +315,7 @@ impl Demo {
             1 => self.controls(),
             2 => self.layers(),
             3 => self.overlays(),
+            4 => self.menus(),
             _ => self.glass(),
         };
         let page = column![
@@ -350,11 +373,7 @@ impl Demo {
         container(
             column![
                 text("Settings").size(20),
-                pick_list(Pack::all(), self.chosen.clone(), |pack| Message::Pack(
-                    Box::new(pack)
-                ))
-                .placeholder("Theme")
-                .width(Fill),
+                self.themes().width(Fill),
                 setting("Light theme", self.light, Message::Light),
                 setting("Reduced motion", self.reduced, Message::Reduced),
                 plain_button("Done", Message::Close),
@@ -383,14 +402,8 @@ impl Demo {
         row![
             column![
                 row![
-                    tooltip(
-                        plain_button("Add", Message::AddTrack),
-                        text("The next track, at the top").size(13),
-                    ),
-                    tooltip(
-                        plain_button("Reverse", Message::Reverse),
-                        text("The last one first").size(13),
-                    ),
+                    plain_button("Add", Message::AddTrack),
+                    plain_button("Reverse", Message::Reverse),
                 ]
                 .spacing(6),
                 list(tracks).spacing(8),
@@ -403,28 +416,95 @@ impl Demo {
                     plain_button("Open a dialog", Message::Open(modal::Side::Center)),
                     plain_button("Open a panel", Message::Open(modal::Side::Right)),
                     plain_button("Send a toast", Message::Tell("The file is saved")),
-                    popover(
-                        self.about,
-                        plain_button("Open a popover", Message::About(true)),
-                        container(
-                            column![
-                                text("Next to its button").size(15),
-                                text("On the other side if there is no room here.").size(13),
-                                plain_button("Got it", Message::About(false)),
-                            ]
-                            .spacing(8),
-                        )
-                        .width(240)
-                        .padding(16)
-                        .style(|theme| {
-                            let strong = theme.extended_palette().background.strong;
-                            raised(theme).background(strong.color).color(strong.text)
-                        }),
-                    )
-                    .align(Alignment::Start)
-                    .on_close(Message::About(false)),
                 ]
                 .spacing(8),
+            ),
+        ]
+        .spacing(16)
+        .padding([8, 28])
+        .into()
+    }
+
+    fn themes(&self) -> wonderful_iced::Select<'_, Message> {
+        let packs = Pack::all();
+        let chosen = packs.iter().position(|p| Some(p) == self.chosen.as_ref());
+        select(packs.iter().map(ToString::to_string), chosen)
+            .placeholder("Theme")
+            .size(14)
+            .on_select(move |n| Message::Pack(Box::new(packs[n].clone())))
+    }
+
+    fn menus(&self) -> Element<'_, Message> {
+        let file = menu(
+            text("File").size(14),
+            [
+                menu::item("New")
+                    .detail("Ctrl + N")
+                    .on_press(Message::Done("New")),
+                menu::item("Open…")
+                    .detail("Ctrl + O")
+                    .on_press(Message::Done("Open")),
+                menu::item("Reopen"),
+                menu::separator(),
+                menu::item("Rename")
+                    .detail("F2")
+                    .on_press(Message::Done("Rename")),
+                menu::item("Delete")
+                    .danger()
+                    .on_press(Message::Done("Delete")),
+            ],
+        )
+        .size(14);
+        let sort = menu(
+            text("Sort").size(14),
+            ["By name", "By date", "By size"].map(|by| menu::item(by).on_press(Message::Done(by))),
+        )
+        .size(14);
+        row![
+            card(
+                "Next to an element",
+                column![
+                    row![
+                        tooltip(file, text("A menu").size(13)),
+                        tooltip(sort, text("Another one").size(13)),
+                        popover(
+                            self.about,
+                            plain_button("About", Message::About(true)),
+                            container(
+                                column![
+                                    text("Next to its button").size(15),
+                                    text("On the other side if there is no room here.").size(13),
+                                    plain_button("Got it", Message::About(false)),
+                                ]
+                                .spacing(8),
+                            )
+                            .width(240)
+                            .padding(16)
+                            .style(|theme| {
+                                let strong = theme.extended_palette().background.strong;
+                                raised(theme).background(strong.color).color(strong.text)
+                            }),
+                        )
+                        .align(Alignment::Start)
+                        .on_close(Message::About(false)),
+                    ]
+                    .spacing(4),
+                    text(format!("Last command: {}", self.done)).size(14),
+                ]
+                .spacing(16),
+            ),
+            card(
+                "Out of a list",
+                column![
+                    self.themes().width(Fill),
+                    select(CITIES, self.city)
+                        .placeholder("City")
+                        .size(14)
+                        .width(Fill)
+                        .max_height(190)
+                        .on_select(Message::City),
+                ]
+                .spacing(12),
             ),
         ]
         .spacing(16)

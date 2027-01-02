@@ -33,7 +33,7 @@
 use iced::Theme;
 use iced::theme::palette::Extended;
 
-use crate::{check, progress, segmented, slider, switch, tooltip};
+use crate::{check, menu, progress, segmented, select, slider, switch, tooltip};
 
 /// A style given to one widget, which comes before that of its theme.
 pub(crate) type StyleFn<'a, Theme, Style> = Box<dyn Fn(&Theme) -> Style + 'a>;
@@ -61,6 +61,16 @@ pub trait Catalog {
 
     fn progress(&self) -> progress::Style {
         progress::Style::from_palette(&self.colors())
+    }
+
+    /// Menus, and the options of `select`.
+    fn menu(&self) -> menu::Style {
+        menu::Style::from_palette(&self.colors())
+    }
+
+    /// The field of `select`.
+    fn select(&self) -> select::Style {
+        select::Style::from_palette(&self.colors())
     }
 
     fn tooltip(&self) -> tooltip::Style {
