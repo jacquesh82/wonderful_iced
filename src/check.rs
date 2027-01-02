@@ -144,7 +144,7 @@ fn place(on: bool) -> f32 {
 }
 
 /// The first `progress` of the tick, in a square of side `side`.
-fn tick(side: f32, scale: f32, progress: f32, color: Color) -> Pixels {
+pub(crate) fn tick(side: f32, scale: f32, progress: f32, color: Color) -> Pixels {
     let at = |x: f32, y: f32| Point::new(x * side, y * side);
     let (start, turn, end) = (at(0.26, 0.53), at(0.43, 0.70), at(0.75, 0.33));
     let (down, up) = (start.distance(turn), turn.distance(end));

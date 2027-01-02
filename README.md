@@ -41,6 +41,7 @@ iced's `wgpu` renderer, which is its default.
 | `switch` | The knob slides on a spring and stretches while pressed. |
 | `check` | The tick draws itself. Its label answers too. |
 | `segmented` | The pill slides from one option to the next, stretching like a drop. |
+| `select` | A field that opens its list, on the chosen option. The highlight slides, a long list scrolls, and letters go to an option. |
 | `slider` | Swells when held, and gives a little when pulled past its ends. |
 | `progress` | A bar or a ring; `None` when the time left is unknown. |
 
@@ -56,11 +57,12 @@ and work from the keyboard: Space, Enter, the arrows, Home and End.
 | `modal` | A dialog in the middle of the page, or a panel along an edge. Escape or a press outside closes it, and the focus stays inside. |
 | `toasts` | Messages in a corner. Each leaves after its time, which waits under the pointer, or when pressed; then you remove it from your list. |
 | `popover` | A block next to an element. It turns over when there is too little room, follows the page as it scrolls, and keeps Tab within it. |
+| `menu` | Commands that open when an element is pressed. Nothing to keep in the application. |
 | `tooltip` | A few words while the pointer rests on an element, or the keyboard focus. Along a toolbar, the next one comes at once. |
 | `list` | Rows with a key slide to their new place when others come, leave or are sorted. |
 
-Put `modal` and `toasts` at the root of the view, and `popover` and
-`tooltip` where their element is.
+Put `modal` and `toasts` at the root of the view, and `popover`, `menu`
+and `tooltip` where their element is.
 
 ## Content
 

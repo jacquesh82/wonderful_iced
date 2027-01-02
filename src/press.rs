@@ -236,7 +236,14 @@ pub(crate) mod tests {
     }
 
     pub fn key(key: keyboard::key::Named) -> Event {
-        let key = keyboard::Key::Named(key);
+        pressed(keyboard::Key::Named(key))
+    }
+
+    pub fn letter(letter: &str) -> Event {
+        pressed(keyboard::Key::Character(letter.into()))
+    }
+
+    fn pressed(key: keyboard::Key) -> Event {
         Event::Keyboard(keyboard::Event::KeyPressed {
             key: key.clone(),
             modified_key: key,
