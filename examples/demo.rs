@@ -15,8 +15,8 @@ use iced::{
     Theme, color, gradient, keyboard, theme,
 };
 use wonderful_iced::{
-    appear, backdrop, check, collapse, glass, halo, layer, list, modal, motion, number, progress,
-    segmented, skeleton, slider, switch, themes::Pack, toast, toasts,
+    appear, backdrop, check, collapse, glass, halo, layer, list, modal, motion, number, popover,
+    progress, segmented, skeleton, slider, switch, themes::Pack, toast, toasts,
 };
 
 const PAGES: [&str; 5] = ["Home", "Controls", "Layers", "Overlays", "Glass"];
@@ -79,6 +79,7 @@ struct Demo {
     side: modal::Side,
     news: Vec<(u64, String)>,
     told: u64,
+    about: bool,
     // Glass
     lens: Point,
 }
@@ -126,6 +127,7 @@ impl Default for Demo {
             side: modal::Side::Center,
             news: Vec::new(),
             told: 0,
+            about: false,
             lens: Point::new(560.0, 120.0),
         }
     }
@@ -161,6 +163,7 @@ enum Message {
     Close,
     Tell(&'static str),
     Gone(u64),
+    About(bool),
     Lens(Point),
 }
 
@@ -254,6 +257,7 @@ impl Demo {
                 self.told += 1;
                 self.news.push((self.told, news.to_owned()));
             }
+            Message::About(open) => self.about = open,
             Message::Gone(id) => self.news.retain(|(n, _)| *n != id),
             // `pin` would squeeze the lens past the bottom of the page.
             Message::Lens(at) => self.lens = Point::new(at.x, at.y.min(290.0)),
@@ -393,6 +397,26 @@ impl Demo {
                     plain_button("Open a dialog", Message::Open(modal::Side::Center)),
                     plain_button("Open a panel", Message::Open(modal::Side::Right)),
                     plain_button("Send a toast", Message::Tell("The file is saved")),
+                    popover(
+                        self.about,
+                        plain_button("Open a popover", Message::About(true)),
+                        container(
+                            column![
+                                text("Next to its button").size(15),
+                                text("On the other side if there is no room here.").size(13),
+                                plain_button("Got it", Message::About(false)),
+                            ]
+                            .spacing(8),
+                        )
+                        .width(240)
+                        .padding(16)
+                        .style(|theme| {
+                            let strong = theme.extended_palette().background.strong;
+                            raised(theme).background(strong.color).color(strong.text)
+                        }),
+                    )
+                    .align(Alignment::Start)
+                    .on_close(Message::About(false)),
                 ]
                 .spacing(8),
             ),

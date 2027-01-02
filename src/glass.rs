@@ -71,6 +71,12 @@ impl Drop for Request {
     }
 }
 
+/// How many areas are asked for.
+#[cfg(test)]
+pub(crate) fn wanted() -> usize {
+    WANTED.with_borrow(Vec::len)
+}
+
 /// What is behind the panes.
 pub struct Backdrop<'a, Message, Theme, Renderer> {
     content: Element<'a, Message, Theme, Renderer>,

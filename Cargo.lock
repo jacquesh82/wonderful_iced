@@ -3979,6 +3979,7 @@ name = "wonderful_iced"
 version = "0.5.1"
 dependencies = [
  "iced",
+ "iced_runtime",
  "iced_wgpu",
  "notify",
  "serde_json",

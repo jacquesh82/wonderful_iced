@@ -21,7 +21,8 @@
 //!
 //! Over the page:
 //! - [`modal()`]: a dialog, or a panel along an edge;
-//! - [`toasts()`]: messages that come, wait, and leave.
+//! - [`toasts()`]: messages that come, wait, and leave;
+//! - [`popover()`]: a block that opens next to an element.
 //!
 //! What iced alone does not do, with either of its renderers (see
 //! [`capture`]):
@@ -41,6 +42,7 @@
 //!
 //! See them all: `cargo run --release --example demo`.
 
+mod anchor;
 #[cfg(feature = "canvas")]
 pub mod canvas;
 pub mod capture;
@@ -60,6 +62,7 @@ pub mod modal;
 pub mod motion;
 pub mod number;
 mod pixels;
+pub mod popover;
 mod press;
 pub mod progress;
 pub mod segmented;
@@ -78,6 +81,7 @@ pub use layer::{Layer, Look, appear, layer};
 pub use list::{List, list};
 pub use modal::{Modal, modal};
 pub use number::{Number, number};
+pub use popover::{Popover, popover};
 pub use progress::{Progress, progress};
 pub use segmented::{Segmented, segmented};
 pub use skeleton::{Skeleton, skeleton};

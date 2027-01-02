@@ -55,9 +55,11 @@ and work from the keyboard: Space, Enter, the arrows, Home and End.
 |---|---|
 | `modal` | A dialog in the middle of the page, or a panel along an edge. Escape or a press outside closes it, and the focus stays inside. |
 | `toasts` | Messages in a corner. Each leaves after its time, which waits under the pointer, or when pressed; then you remove it from your list. |
+| `popover` | A block next to an element. It turns over when there is too little room, follows the page as it scrolls, and keeps Tab within it. |
 | `list` | Rows with a key slide to their new place when others come, leave or are sorted. |
 
-Put `modal` and `toasts` at the root of the view.
+Put `modal` and `toasts` at the root of the view, and `popover` where its
+element is.
 
 ## Content
 
