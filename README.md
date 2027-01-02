@@ -53,6 +53,8 @@ and work from the keyboard: Space, Enter, the arrows, Home and End.
 
 ![Rows slide to their new place, toasts come and leave in a corner, a settings panel slides in, and a dialog opens over the darkened page](assets/overlays.gif)
 
+![A menu opens under its button, its highlight slides from one command to the next, a list of themes opens under a field, and a button turns a ring then draws a tick](assets/menus.gif)
+
 | Widget | What it does |
 |---|---|
 | `modal` | A dialog in the middle of the page, or a panel along an edge. Escape or a press outside closes it, and the focus stays inside. |
@@ -82,11 +84,11 @@ and `tooltip` where their element is.
 ```toml
 [dependencies]
 iced = "0.14"
-wonderful_iced = { version = "0.5", features = ["wgpu"] }
+wonderful_iced = { version = "0.6", features = ["wgpu"] }
 ```
 
 Or from this repository, with
-`git = "https://github.com/jacquesh82/wonderful_iced", tag = "v0.5.1"` in place
+`git = "https://github.com/jacquesh82/wonderful_iced", tag = "v0.6.0"` in place
 of the version. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Use
@@ -123,8 +125,8 @@ fn view(state: &State) -> Element<'_, Message> {
 
 There is no message per frame to handle and no subscription to run. Each widget
 keeps its motion in its own state, asks for frames while it moves, and stops
-asking once at rest. Only `skeleton` and a `progress` of unknown length keep
-moving, at 60 frames per second at most.
+asking once at rest. Only `skeleton`, a `progress` of unknown length and a
+busy `button` keep moving, at 60 frames per second at most.
 
 iced draws the whole window again for each frame, so widgets scrolled out of
 sight ask for none. Only `collapse` still does, since it moves what follows it.
