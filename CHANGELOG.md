@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `popover`: a block that opens next to an element, above the page. It may be
+  made of `glass`.
+
 ## 0.5.1 — 2027-01-01
 
 ### Added

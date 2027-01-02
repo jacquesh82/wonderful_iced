@@ -36,3 +36,5 @@ features = ["canvas", "kthemes", "standalone", "wgpu"]
 [dev-dependencies]
 # The demo opens a window; Fira Sans makes it look the same everywhere.
 iced = { version = "0.14", features = ["advanced", "tokio", "fira-sans"] }
+# Runs views in the tests as an application does, overlays included.
+iced_runtime = { version = "0.14", default-features = false }

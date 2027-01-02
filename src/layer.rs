@@ -251,6 +251,11 @@ pub(crate) fn send_away(tree: &mut Tree, look: Look, pace: Pace, now: Instant) {
     state.aim(look, pace.effective(), now);
 }
 
+/// How much the block of a layer shows, from 0 to 1.
+pub(crate) fn opacity(tree: &Tree, now: Instant) -> f32 {
+    tree.state.downcast_ref::<State>().look(now).opacity
+}
+
 /// Whether the block of a layer has come to rest.
 pub(crate) fn at_rest(tree: &Tree, now: Instant) -> bool {
     let state = tree.state.downcast_ref::<State>();
